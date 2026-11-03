@@ -1,0 +1,468 @@
+/*
+ * Weather Intelligence and hazard monitoring workspaces.
+ *
+ * Both pages reuse the shared page, panel, filter, event-row, detail, and map
+ * primitives. This file only adds layout and the metric/coverage blocks that
+ * those two pages need.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Shared intelligence primitives                                      */
+/* ------------------------------------------------------------------ */
+
+.rq-intel-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rq-space-3);
+  padding: var(--rq-space-3) var(--rq-space-4);
+  border: 1px solid var(--rq-line);
+  border-left: 2px solid var(--rq-accent-line);
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-surface);
+  color: var(--rq-text-secondary);
+  font-size: var(--rq-text-xs);
+  line-height: 1.6;
+}
+
+.rq-intel-scope > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--rq-accent);
+}
+
+.rq-intel-scope > div {
+  min-width: 0;
+}
+
+.rq-intel-scope p + p {
+  margin-top: 5px;
+}
+
+.rq-intel-scope-note {
+  color: var(--rq-text-faint);
+}
+
+.rq-intel-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--rq-space-3);
+}
+
+.rq-intel-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--rq-space-3) var(--rq-space-4);
+  border: 1px solid var(--rq-line);
+  border-radius: var(--rq-radius-md);
+  background: var(--rq-surface);
+}
+
+.rq-intel-stat-label {
+  color: var(--rq-text-faint);
+  font-size: 0.6rem;
+  font-weight: 650;
+  letter-spacing: var(--rq-tracking-label);
+  text-transform: uppercase;
+}
+
+.rq-intel-stat strong {
+  color: var(--rq-text);
+  font-size: var(--rq-text-xl);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.rq-intel-stat-note {
+  color: var(--rq-text-muted);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.4;
+}
+
+.rq-intel-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rq-space-3);
+}
+
+.rq-intel-coverage-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 2px var(--rq-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rq-intel-coverage-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rq-space-3);
+  padding: 5px 0;
+  border-bottom: 1px dotted var(--rq-line);
+  color: var(--rq-text-muted);
+  font-size: var(--rq-text-xs);
+}
+
+.rq-intel-coverage-list li > span:last-child {
+  color: var(--rq-text-secondary);
+  font-family: var(--rq-font-mono);
+  font-size: var(--rq-text-2xs);
+  white-space: nowrap;
+}
+
+.rq-intel-coverage-list li > span.is-zero {
+  color: var(--rq-text-faint);
+}
+
+.rq-intel-inline-note {
+  color: var(--rq-text-faint);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.5;
+}
+
+.rq-intel-inline-error {
+  color: var(--rq-bad);
+  font-size: var(--rq-text-xs);
+  line-height: 1.5;
+}
+
+.rq-intel-map-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rq-space-3);
+}
+
+.rq-intel-map {
+  position: relative;
+  height: clamp(320px, 46vh, 500px);
+  overflow: hidden;
+  border: 1px solid var(--rq-line-strong);
+  border-radius: var(--rq-radius-md);
+  background: #061019;
+}
+
+.rq-intel-map .rq-geo-map-shell,
+.rq-intel-map .rq-geo-map {
+  border-radius: var(--rq-radius-md);
+}
+
+.rq-map-attribution {
+  color: var(--rq-text-faint);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.5;
+}
+
+.rq-map-attribution a {
+  color: var(--rq-accent);
+}
+
+.rq-intel-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--rq-space-2);
+  margin: 0;
+}
+
+.rq-intel-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--rq-line);
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-bg-raised);
+}
+
+.rq-intel-metric dt {
+  color: var(--rq-text-faint);
+  font-size: 0.6rem;
+  font-weight: 650;
+  letter-spacing: var(--rq-tracking-label);
+  text-transform: uppercase;
+}
+
+.rq-intel-metric dd {
+  margin: 0;
+  color: var(--rq-text);
+  font-size: var(--rq-text-sm);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rq-intel-metric.is-missing dd {
+  color: var(--rq-text-muted);
+}
+
+.rq-intel-metric-note {
+  color: var(--rq-text-faint) !important;
+  font-size: var(--rq-text-2xs) !important;
+  line-height: 1.4 !important;
+}
+
+.rq-intel-state {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--rq-line-strong);
+  border-radius: var(--rq-radius-pill);
+  font-size: var(--rq-text-2xs);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.rq-intel-state.is-good {
+  border-color: var(--rq-good);
+  background: var(--rq-good-soft);
+  color: var(--rq-good);
+}
+
+.rq-intel-state.is-warn {
+  border-color: var(--rq-warn);
+  background: var(--rq-warn-soft);
+  color: var(--rq-warn);
+}
+
+.rq-intel-state.is-bad {
+  border-color: var(--rq-bad);
+  background: var(--rq-bad-soft);
+  color: var(--rq-bad);
+}
+
+.rq-intel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--rq-text-secondary);
+  font-size: var(--rq-text-xs);
+  line-height: 1.6;
+}
+
+.rq-intel-list li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.rq-intel-list li::before {
+  content: "";
+  position: absolute;
+  top: 0.65em;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rq-line-strong);
+}
+
+.rq-intel-capability {
+  margin-bottom: var(--rq-space-3);
+  padding: var(--rq-space-3) var(--rq-space-4);
+  border: 1px solid var(--rq-line);
+  border-left-width: 2px;
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-bg-raised);
+}
+
+.rq-intel-capability h3 {
+  margin-bottom: 4px;
+  font-size: var(--rq-text-xs);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.rq-intel-capability p {
+  color: var(--rq-text-muted);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.55;
+}
+
+.rq-intel-capability.is-available {
+  border-left-color: var(--rq-good);
+}
+
+.rq-intel-capability.is-available h3 {
+  color: var(--rq-good);
+}
+
+.rq-intel-capability.is-unavailable {
+  border-left-color: var(--rq-warn);
+}
+
+.rq-intel-capability.is-unavailable h3 {
+  color: var(--rq-warn);
+}
+
+.rq-intel-selected {
+  margin-bottom: var(--rq-space-3);
+}
+
+.rq-intel-selected h3 {
+  margin-bottom: var(--rq-space-2);
+  color: var(--rq-text-secondary);
+  font-size: var(--rq-text-xs);
+  font-weight: 650;
+}
+
+.rq-intel-list-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--rq-space-3) 0;
+}
+
+.rq-intel-limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rq-space-3);
+}
+
+.rq-event-metric {
+  display: block;
+  margin-top: 3px;
+  color: var(--rq-accent);
+  font-family: var(--rq-font-mono);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------------------ */
+/* Weather workspace                                                   */
+/* ------------------------------------------------------------------ */
+
+.rq-page--weather .rq-page-head,
+.rq-page--intel .rq-page-head {
+  align-items: flex-start;
+}
+
+.rq-weather-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);
+  gap: var(--rq-space-4);
+  align-items: start;
+}
+
+.rq-weather-target-form,
+.rq-weather-context {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rq-space-3);
+  min-width: 0;
+}
+
+.rq-weather-target-form .rq-field input[type="number"],
+.rq-weather-target-form .rq-field input[type="text"] {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--rq-line-strong);
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-bg-raised);
+  color: var(--rq-text);
+  font-size: var(--rq-text-sm);
+  outline: none;
+}
+
+.rq-weather-target-form .rq-field input[type="number"]:focus,
+.rq-weather-target-form .rq-field input[type="text"]:focus {
+  border-color: var(--rq-accent-line);
+}
+
+.rq-weather-target-form .rq-field select {
+  width: 100%;
+}
+
+.rq-weather-coordinate-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--rq-space-3);
+  align-items: end;
+}
+
+.rq-weather-map {
+  position: relative;
+  height: clamp(280px, 40vh, 440px);
+  overflow: hidden;
+  border: 1px solid var(--rq-line-strong);
+  border-radius: var(--rq-radius-md);
+  background: #061019;
+}
+
+.rq-weather-map .rq-geo-map-shell,
+.rq-weather-map .rq-geo-map {
+  border-radius: var(--rq-radius-md);
+}
+
+.rq-weather-map .rq-map-attribution {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 5px 10px;
+  background: rgba(6, 16, 25, 0.86);
+  color: var(--rq-text-secondary);
+  font-size: var(--rq-text-2xs);
+  line-height: 1.45;
+}
+
+.rq-weather-target-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rq-space-3) var(--rq-space-5);
+  color: var(--rq-text-faint);
+  font-size: var(--rq-text-2xs);
+}
+
+.rq-weather-target-meta code {
+  color: var(--rq-text-secondary);
+  font-family: var(--rq-font-mono);
+}
+
+.rq-weather-context .rq-detail-section {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Responsive                                                          */
+/* ------------------------------------------------------------------ */
+
+@media (max-width: 1180px) {
+  .rq-weather-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rq-intel-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .rq-intel-map {
+    height: clamp(280px, 42vh, 380px);
+  }
+}
+
+@media (max-width: 640px) {
+  .rq-intel-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rq-weather-coordinate-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rq-weather-coordinate-form .rq-button {
+    width: 100%;
+  }
+
+  .rq-intel-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

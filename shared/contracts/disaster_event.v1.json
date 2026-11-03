@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/disaster_event.v1.json",
+  "title": "DisasterEvent",
+  "description": "Canonical hazard-neutral event as returned inside data by GET /api/v1/events and GET /api/v1/events/{event_id}. An event is assembled from one or more provider records and is not a citizen incident. Source existence is not verification: new events start unverified or unknown. source_severity and source_status are provider-supplied values, never inferred RESQNET severity, verification, or operational status. freshness unknown means the provider supplied no usable timestamp; it is not an error and not a current-data signal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "hazard",
+    "hazard_label",
+    "title",
+    "description",
+    "location",
+    "geometry",
+    "occurrence_at",
+    "first_detected_at",
+    "last_updated_at",
+    "verification_status",
+    "freshness",
+    "source_severity",
+    "source_status",
+    "sources",
+    "duplicate",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Internal canonical event identifier. Never a source identifier."
+    },
+    "hazard": {
+      "$ref": "hazard_taxonomy.v1.json#/$defs/hazardId",
+      "description": "Hazard type. Separate from status, severity, verification, freshness, and operational incident state."
+    },
+    "hazard_label": {
+      "type": "string",
+      "description": "Human-readable label resolved from the taxonomy."
+    },
+    "title": { "type": "string", "minLength": 3, "maxLength": 300 },
+    "description": { "type": ["string", "null"], "maxLength": 2000 },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "latitude", "longitude"],
+      "properties": {
+        "label": { "type": ["string", "null"], "maxLength": 200 },
+        "latitude": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+        "longitude": { "type": ["number", "null"], "minimum": -180, "maximum": 180 }
+      }
+    },
+    "geometry": {
+      "type": ["object", "null"],
+      "description": "Optional GeoJSON geometry. Only type and coordinates are allowed; no PostGIS dependency is required.",
+      "required": ["type", "coordinates"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["Point", "LineString", "Polygon", "MultiPolygon"]
+        },
+        "coordinates": { "type": "array" }
+      }
+    },
+    "occurrence_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When the hazard occurred or is expected to occur. Null when the provider did not state it. May be in the future for forecasts."
+    },
+    "first_detected_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When RESQNET first recorded the event."
+    },
+    "last_updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the canonical event content was last refreshed. Not a substitute for provider freshness."
+    },
+    "verification_status": {
+      "type": "string",
+      "enum": ["unverified", "under_review", "corroborated", "verified", "rejected", "unknown"],
+      "description": "RESQNET review state. Provider reporting does not automatically promote an event to verified."
+    },
+    "freshness": {
+      "$ref": "data_freshness.v1.json",
+      "description": "Computed from provider-supplied timestamps across attached records."
+    },
+    "source_severity": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "Severity of the primary source record, exactly as the provider labelled it. Not an AI or rule-based risk score."
+    },
+    "source_status": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "Status of the primary source record. Not an operational incident status."
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "provenance.v1.json" },
+      "description": "All provider records attached to this event. Each provider reference is preserved; suspected duplicates are not merged."
+    },
+    "duplicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "of_event_id", "reason"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "suspected", "confirmed"],
+          "description": "suspected means a separate row was retained and flagged. confirmed is reserved for a future reviewed merge."
+        },
+        "of_event_id": { "type": ["string", "null"], "format": "uuid" },
+        "reason": { "type": ["string", "null"], "maxLength": 300 }
+      }
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  }
+}

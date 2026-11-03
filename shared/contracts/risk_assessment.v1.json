@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://resqnet.local/contracts/risk_assessment.v1.json",
+  "title": "RiskAssessmentFeatureCollection",
+  "description": "Version 1 contract for synthetic flood/waterlogging risk polygon FeatureCollections. Milestone 1 adds an explainable, rule-based point assessment served as a one-feature collection. Every assessment is demo/not validated and is not a safety guarantee; static demo polygons keep an empty factors array and null inputs.",
+  "type": "object",
+  "required": ["type", "features"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "FeatureCollection"
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "id", "geometry", "properties"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Feature"
+          },
+          "id": {
+            "type": "string"
+          },
+          "geometry": {
+            "type": "object",
+            "required": ["type", "coordinates"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "WGS84 [longitude, latitude] coordinates"
+                  }
+                }
+              }
+            }
+          },
+          "properties": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "risk_level",
+              "score",
+              "confidence",
+              "source",
+              "provenance",
+              "assessed_at",
+              "freshness",
+              "method_version",
+              "uncertainty_note",
+              "is_demo"
+            ],
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "risk_level": {
+                "type": "string",
+                "enum": ["high", "elevated", "lower", "unknown"]
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 1.0
+              },
+              "confidence": {
+                "type": "string",
+                "enum": ["low", "medium", "high"]
+              },
+              "depth_estimate_cm": {
+                "type": ["integer", "null"]
+              },
+              "source": { "type": "string" },
+              "provenance": { "type": "string" },
+              "assessed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "freshness": {
+                "type": "string",
+                "enum": ["current", "stale", "unavailable"]
+              },
+              "method_version": { "type": "string" },
+              "uncertainty_note": { "type": "string" },
+              "is_demo": { "type": "boolean" },
+              "factors": {
+                "type": "array",
+                "description": "Explainable component contributions for a point assessment. Static demo polygons return an empty array. Weights are effective weights after unusable inputs are excluded; each contribution is normalized_value * weight and the contributions sum to score.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "available",
+                    "normalized_value",
+                    "weight",
+                    "contribution",
+                    "source",
+                    "freshness"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "current_rainfall",
+                        "forecast_rainfall",
+                        "incident_evidence"
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "False when the input was missing, stale, or unusable and therefore excluded from the score."
+                    },
+                    "raw_value": {
+                      "type": ["number", "null"],
+                      "description": "Provider millimetres for rainfall factors, or the count of eligible reports for incident evidence. May be present for an excluded stale value; availability and contribution determine whether it affected the score."
+                    },
+                    "unit": {
+                      "type": ["string", "null"]
+                    },
+                    "normalized_value": {
+                      "type": "number",
+                      "minimum": 0.0,
+                      "maximum": 1.0
+                    },
+                    "weight": {
+                      "type": "number",
+                      "minimum": 0.0,
+                      "maximum": 1.0,
+                      "description": "Effective weight after renormalizing over usable components. Zero when unavailable."
+                    },
+                    "contribution": {
+                      "type": "number",
+                      "minimum": 0.0,
+                      "maximum": 1.0
+                    },
+                    "source": { "type": "string" },
+                    "freshness": {
+                      "type": "string",
+                      "enum": ["current", "stale", "unavailable"]
+                    }
+                  }
+                }
+              },
+              "inputs": {
+                "type": ["object", "null"],
+                "description": "Point assessment input provenance. Null for static demo polygons.",
+                "required": [
+                  "weather_status",
+                  "weather_freshness",
+                  "weather_provider",
+                  "weather_retrieved_at",
+                  "incident_count",
+                  "unverified_incident_count",
+                  "incident_radius_km",
+                  "incident_lookback_minutes",
+                  "demo_inputs"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "weather_status": {
+                    "type": "string",
+                    "enum": ["available", "unavailable"]
+                  },
+                  "weather_freshness": {
+                    "type": "string",
+                    "enum": ["current", "stale", "unavailable"]
+                  },
+                  "weather_provider": { "type": "string" },
+                  "weather_retrieved_at": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                  },
+                  "incident_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Eligible reports used for scoring, within the radius and lookback window."
+                  },
+                  "unverified_incident_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Unverified reports found in range but excluded from scoring."
+                  },
+                  "incident_radius_km": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "incident_lookback_minutes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "demo_inputs": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

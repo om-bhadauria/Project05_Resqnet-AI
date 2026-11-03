@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/provenance.v1.json",
+  "title": "EventSourceProvenance",
+  "description": "One provider record attached to a canonical disaster event. This is the provenance boundary: it identifies the provider, the provider's own event identifier, the original source link, provider-supplied severity and status, retrieval and provider update timestamps, internal ingestion time, attribution, license, and a public-safe raw reference or payload hash. It never contains credentials, private internal paths, or a RESQNET risk score. Source severity is the provider's vocabulary and is not an internally calculated risk level.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "provider_id",
+    "provider_name",
+    "external_event_id",
+    "source_url",
+    "source_severity",
+    "source_status",
+    "retrieved_at",
+    "source_updated_at",
+    "ingested_at",
+    "attribution",
+    "license_url",
+    "raw_reference",
+    "raw_payload_hash",
+    "attributes",
+    "is_primary"
+  ],
+  "properties": {
+    "provider_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+      "description": "Stable registry identifier of the provider."
+    },
+    "provider_name": {
+      "type": "string",
+      "description": "Human-readable provider name from the registry."
+    },
+    "external_event_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Identifier assigned by the provider. Unique together with provider_id."
+    },
+    "source_url": {
+      "type": ["string", "null"],
+      "description": "Original provider URL for this record, when one exists."
+    },
+    "source_severity": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "Severity exactly as labelled by the provider. Null means the provider supplied no severity; it is never inferred."
+    },
+    "source_status": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "Provider-reported event status. Independent of RESQNET verification and operational incident status."
+    },
+    "retrieved_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When RESQNET fetched this provider record. Null when unknown."
+    },
+    "source_updated_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When the provider last updated the record, if supplied."
+    },
+    "ingested_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When RESQNET stored the record. This is not a provider freshness timestamp."
+    },
+    "attribution": {
+      "type": ["string", "null"],
+      "maxLength": 300,
+      "description": "Required source attribution text, when defined by the provider or registry."
+    },
+    "license_url": {
+      "type": ["string", "null"],
+      "description": "Provider or dataset license link, when known."
+    },
+    "raw_reference": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Public-safe locator for the raw record. Must not contain credentials or private internal paths."
+    },
+    "raw_payload_hash": {
+      "type": ["string", "null"],
+      "pattern": "^[a-fA-F0-9]{64}$",
+      "description": "SHA-256 hex digest of the normalized raw payload, used to detect revisions without storing the payload."
+    },
+    "attributes": {
+      "type": ["object", "null"],
+      "description": "Curated scalar provider fields preserved for display, such as magnitude, depth, alert score, or category. At most 32 keys; keys are lower_snake_case; values are scalar. Never credentials, raw payloads, private paths, or an internally calculated risk score.",
+      "additionalProperties": {
+        "type": ["string", "integer", "number", "boolean", "null"],
+        "maxLength": 500
+      }
+    },
+    "is_primary": {
+      "type": "boolean",
+      "description": "True for the record whose severity and status are promoted to the event summary. At most one primary record exists per event."
+    }
+  }
+}

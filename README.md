@@ -1,0 +1,91 @@
+# RESQNET AI
+
+RESQNET AI is a proposed disaster-intelligence platform. The initial scope is flood and urban-waterlogging risk assessment, citizen incident reporting, evidence-supported alerts, and rescue-team coordination.
+
+This repository contains **Phase 2: persistent local operational workflows**. The FastAPI API uses SQLAlchemy with SQLite for offline development and has PostgreSQL/Alembic schema support. The web applications use documented demo data and local signed sessions for protected workflows. The Flutter client is a repository-owned Android project with two installable debug variants: **RESQNET Citizen Live** (backend-connected reporting) and **RESQNET Citizen Demo** (standalone local simulation). It includes an optional **read-only weather context adapter** (Open-Meteo) that reports rainfall context through the backend, plus a **satellite catalog discovery foundation** for Copernicus Sentinel-1/-2 metadata. That foundation does not download imagery, run raster processing, or produce flood extents. The repository does not include satellite feeds or imagery, predictive AI, SMS delivery, or connections to Supabase, Firebase Cloud Messaging, Twilio, Grok, or any other external service.
+
+## Applications
+
+| Application | Planned technology | Purpose | Current status |
+| --- | --- | --- | --- |
+| apps/citizen-mobile | Flutter / Dart | Citizen incident reporting: backend-connected Live variant and standalone Demo variant | Android debug APKs built 2026-10-30; see [mobile delivery](docs/citizen-mobile-delivery-2026-10-30.md) |
+| apps/main-web | React / TypeScript / Vite | Public situation awareness and incident information | Local demo application |
+| apps/rescue-dashboard | React / TypeScript / Vite | Authenticated verifier console and simulated rescue coordination | Local demo application |
+| backend | Python / FastAPI | Persistent incidents, verification, task coordination, audit events, and satellite catalog foundation | Local demo application |
+
+## Architecture
+
+The intended architecture is a modular FastAPI monolith backed later by Supabase PostgreSQL with PostGIS. Domain modules own their use cases while sharing a deployment boundary and database. This avoids premature microservices while keeping an extraction path.
+
+Every UI, API, and record keeps three ideas distinct:
+
+- **Predicted risk** is a model/rules-derived estimate with provenance, confidence, and freshness.
+- **Observed incident** is a report or observation, not automatic proof.
+- **Verification status** is an independent evidence-review state.
+
+A low risk score means only lower assessed risk from available inputs. It is never a guarantee that an area is safe. See [architecture.md](docs/architecture.md), [api-contracts.md](docs/api-contracts.md), and [security.md](docs/security.md).
+
+## Repository layout
+
+    apps/
+      citizen-mobile/       Flutter Android app (Live + Demo flavors)
+      main-web/             React/Vite public situation map
+      rescue-dashboard/     React/Vite verifier and rescue console
+    backend/
+      app/
+        api/                HTTP boundary
+        incidents/          Reports, evidence, verification
+        risk_engine/        Risk assessments and provenance
+        weather/            Read-only provider context adapter
+        satellite/          AOI, catalog, acquisition, job, and result foundation
+        rescue_coordination/ Teams and operational workflow
+        notifications/      Safe alert orchestration
+        core/               Cross-cutting utilities
+      tests/                Backend tests
+    shared/contracts/       Versioned, technology-neutral API/data contracts
+    tests/                  Cross-application and contract tests
+    docs/                   Architecture, roadmap, security, and API decisions
+
+## Setup status
+
+The local FastAPI backend uses a small persistent SQLite repository seeded with demo flood and urban-waterlogging records. An authenticated Live citizen submission through `POST /api/v1/incidents` is stored as an **operational** record (`is_demo: false`) and starts unverified; seeded fixtures remain explicitly demo and never pass through that route. The SQLite file persists across server restarts until explicitly removed by the developer; it is ignored by Git. Alembic supplies the initial schema migration. PostgreSQL can be configured explicitly but was not connected or tested in this workspace.
+
+Protected actions use persisted local demo accounts and short-lived HMAC-signed bearer tokens. The rescue-dashboard is a role-aware operational client: verifier accounts receive an organization-scoped review queue with audited verification transitions and a combined incident/rescue-task timeline, while rescue-operator accounts coordinate tasks that inherit their incident's operational/demo classification. The public map uses demo incident and risk data and labels all coordination as non-live with no dispatch or notification.
+
+Public incident reads (`GET /api/v1/incidents` and `GET /api/v1/incidents/{id}`) use a dedicated projection rather than the internal record. It omits reporter identity/linkage, organization, source, description, and stored geometry. Unverified and under-review reports show an explicit unverified/under-review state, a generic area label, and two-decimal-degree coordinates (~1.1 km); corroborated and verified reports use three-decimal-degree coordinates (~110 m). Rejected reports are excluded from the public feed and return 404 from public detail, but remain visible in the organization-scoped review queue. This is precision reduction, not anonymization, and does not make the feed production-ready; see [api-contracts.md](docs/api-contracts.md) and [security.md](docs/security.md).
+
+The public map shows an optional weather context card backed by `GET /api/v1/weather/context`. Values come from a server-side Open-Meteo adapter, are labelled as provider model data rather than rain-gauge observations, and include source attribution, units, timestamps, and freshness. Successful responses use a bounded short-TTL coordinate cache; failures are never cached. Weather context is read-only: it never appears inside incident records or synthetic risk polygons, never changes verification, and never triggers an alert or dispatch. If the provider is disabled or fails, the card shows an unavailable state while incident pins and risk polygons remain unchanged. Set `RESQNET_WEATHER_PROVIDER=disabled` for a fully offline demo.
+
+The backend also contains an isolated satellite intelligence foundation under `backend/app/satellite`. Analysts can register organization-scoped AOIs, search the Copernicus Data Space catalog for Sentinel-1 GRD and Sentinel-2 L2A metadata, and pair baseline/event acquisitions into processing jobs. Discovery stores product metadata only. No imagery is downloaded, no raster dependency is installed, and no processing engine exists yet: starting a job returns a `blocked` status with `processor_unavailable` instead of fabricating a result. The Copernicus provider is disabled by default; enabling it requires server-side OAuth2 client credentials that are never returned by the API or written to logs. Without credentials the API fails closed. See [phase-2a-satellite-intelligence-foundation.md](docs/phase-2a-satellite-intelligence-foundation.md).
+
+The API applies per-client sliding-window rate limits (stricter for login, report creation, weather, and satellite discovery), a 1 MiB request-body cap, explicit-origin CORS validation, and a generic structured 500 response with request correlation. These controls are in-process, so a multi-worker or proxied deployment needs a shared limiter and configured client-identity handling before production use.
+
+No paid service, database, live map provider, notification provider, or credential is required. The Open-Meteo free endpoint needs no API key, and any future provider key must remain server-side. Exact setup, run, test, and local URL instructions are in [local-development.md](docs/local-development.md). Copy an application .env.example to a local .env only when configuring its public local API URL; never commit it or put credentials in frontend code.
+
+## Citizen mobile (Android)
+
+`apps/citizen-mobile` builds two debug variants from one shared reporting UI:
+
+- **RESQNET Citizen Live** (`com.resqnet.citizen`) signs in with a citizen account and submits to the API configured at build time with `--dart-define=RESQNET_API_BASE_URL=...`. It never simulates a successful submission.
+- **RESQNET Citizen Demo** (`com.resqnet.citizen.demo`) has no sign-in, no API client, and no INTERNET permission. Submissions are local and labelled `SIMULATION — NOT SENT` with a `DEMO-…` reference.
+
+Both can be installed side by side. Build commands, networking for emulator versus physical phone, and troubleshooting are in [citizen-mobile-installation.md](docs/citizen-mobile-installation.md). Implementation details, checksums, and current device-test limitations are in [citizen-mobile-delivery-2026-10-30.md](docs/citizen-mobile-delivery-2026-10-30.md).
+
+## Planned phases
+
+1. **Phase 0 — Foundation:** repository, architecture, contracts, security rules, and scaffold.
+2. **Phase 1 — Local vertical slice:** local FastAPI health/incident/risk APIs plus offline UI shells and tests.
+3. **Phase 2 — Operational workflows:** roles, verification, rescue coordination, and audit trails.
+4. **Phase 3 — Controlled integrations:** Supabase/PostGIS plus approved data and notification adapters.
+5. **Phase 4 — Evidence-backed intelligence:** evaluated risk models, monitoring, human review, and alert governance.
+
+See [roadmap.md](docs/roadmap.md) for acceptance criteria.
+
+## Decisions and assumptions
+
+- No project blueprint was present in the initial workspace inspection; this foundation derives only from the Phase 0 brief.
+- Supabase/PostGIS and named external services are future integrations, not active dependencies.
+- Real emergency communications require separate authorization and simulations must never deliver real SMS.
+- Production safety claims require evidence, review, and explicitly defined operational ownership.
+
+Read [AGENTS.md](AGENTS.md) before changing the project.

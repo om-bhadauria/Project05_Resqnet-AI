@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/incident_submission.v1.json",
+  "title": "IncidentSubmissionRequest",
+  "description": "Versioned contract for citizen observed-incident submission with optional WGS84 GPS coordinates.",
+  "type": "object",
+  "required": [
+    "category",
+    "description"
+  ],
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": [
+        "flood",
+        "urban_waterlogging"
+      ],
+      "description": "Observed incident category."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1000,
+      "description": "Citizen narrative of the situation."
+    },
+    "location_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200,
+      "description": "Optional human-readable landmark or address."
+    },
+    "latitude": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -90.0,
+      "maximum": 90.0,
+      "description": "WGS84 latitude in degrees."
+    },
+    "longitude": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -180.0,
+      "maximum": 180.0,
+      "description": "WGS84 longitude in degrees."
+    },
+    "observed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "RFC 3339 timestamp with UTC offset."
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://resqnet.local/contracts/satellite_acquisition.v1.json",
+  "title": "SatelliteAcquisitionEnvelope",
+  "description": "Version 1 contract for a candidate baseline/event product pair. Pairing validates metadata only; it does not assert scene usability or flooding.",
+  "type": "object",
+  "required": ["data", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["request_id"],
+      "properties": { "request_id": { "type": "string" } }
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "id",
+        "aoi_id",
+        "baseline_product_id",
+        "event_product_id",
+        "status",
+        "time_gap_hours",
+        "quality_flags",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "aoi_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "baseline_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "event_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "status": { "type": "string", "const": "candidate" },
+        "time_gap_hours": { "type": "number", "minimum": 0, "maximum": 2160 },
+        "quality_flags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "created_at": { "type": "string", "pattern": "Z$" },
+        "updated_at": { "type": "string", "pattern": "Z$" }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+name: resqnet_citizen
+description: Local-only RESQNET AI citizen reporting prototype.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Approved in Phase M2: stores the citizen session in Android Keystore-backed
+  # encrypted storage. Pinned to the newest version compatible with Dart 3.9.
+  flutter_secure_storage: 10.3.4
+  webview_flutter: 4.13.1
+  webview_flutter_android: 4.12.0
+  # Stage 3: one-shot current-position capture, requested only when the citizen
+  # taps the location button. No background or continuous tracking.
+  geolocator: 14.0.2
+  # Stage 3: camera capture for incident evidence. Gallery selection is not
+  # exposed; the picker is invoked with ImageSource.camera only.
+  image_picker: 1.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  # Renderer-only globe build, vendored from apps/main-web/dist-globe with
+  # tool/sync_globe_assets.sh and served by the native asset interceptor.
+  assets:
+    - assets/globe/
+    - assets/globe/assets/
+

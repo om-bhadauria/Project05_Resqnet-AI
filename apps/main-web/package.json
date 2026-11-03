@@ -1,0 +1,34 @@
+{
+  "name": "resqnet-main-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:globe": "vite --config vite.globe.config.ts --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/nav.test.mjs src/router.test.mjs src/format.test.mjs src/viewModel.test.mjs src/mapBounds.test.mjs src/lib/regions.test.mjs src/lib/clusters.test.mjs src/lib/hazards.test.mjs src/lib/mapSearch.test.mjs src/lib/publicIncidents.test.mjs src/showcase.test.mjs src/api.test.mjs src/refresh.test.mjs src/eventDetail.test.mjs src/mapUi.test.mjs src/render.test.mjs src/incidentState.test.mjs src/incidentConsole.test.mjs src/pointRiskState.test.mjs src/geospatial.test.mjs src/overview.test.mjs src/weather.test.mjs src/hazardMonitoring.test.mjs src/analytics.test.mjs src/reports.test.mjs src/riskAnalysis.test.mjs src/globe-module.test.mjs",
+    "test:globe": "node --test src/globe-module.test.mjs",
+    "build": "npm run typecheck && vite build",
+    "build:globe": "npm run typecheck && vite build --config vite.globe.config.ts"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "maplibre-gl": "^6.16.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-leaflet": "^5.0.0",
+    "supercluster": "9.1.0",
+    "terra-draw": "^1.39.0",
+    "terra-draw-maplibre-gl-adapter": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.22",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/supercluster": "7.1.3",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.0.0",
+    "vite": "^7.0.0"
+  }
+}

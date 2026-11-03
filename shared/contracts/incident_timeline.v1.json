@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/incident_timeline.v1.json",
+  "title": "IncidentTimelineEvent",
+  "description": "One organization-scoped incident or related rescue-task audit event, returned in chronological order by GET /api/v1/incidents/{incident_id}/timeline.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "occurred_at",
+    "entity_type",
+    "entity_id",
+    "action",
+    "actor_user_id",
+    "reason",
+    "details"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Opaque audit-event identifier."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Recorded UTC time of the event."
+    },
+    "entity_type": {
+      "type": "string",
+      "enum": ["incident", "rescue_task"]
+    },
+    "entity_id": {
+      "type": "string",
+      "description": "Incident or rescue-task identifier."
+    },
+    "action": {
+      "type": "string",
+      "examples": [
+        "incident.created",
+        "incident.verification_changed",
+        "incident.observed_status_changed",
+        "rescue_task.created",
+        "rescue_task.assigned",
+        "rescue_task.status_changed"
+      ]
+    },
+    "actor_user_id": {
+      "type": ["string", "null"],
+      "description": "Authenticated actor identifier, or null for system-originated events."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Action-specific fields such as from/to verification state, task state, coordinates, or team identifiers."
+    },
+    "task_title": {
+      "type": ["string", "null"],
+      "description": "Related rescue-task title; null for incident events."
+    },
+    "task_status": {
+      "type": ["string", "null"],
+      "description": "Task state recorded by this event or currently held by the task; null for incident events."
+    },
+    "team_name": {
+      "type": ["string", "null"],
+      "description": "Resolved organization-scoped team name for assignment events or the task's assigned team; null when unavailable or not applicable."
+    },
+    "previous_team_name": {
+      "type": ["string", "null"],
+      "description": "Resolved previous team name for a reassignment; null for initial assignment or non-assignment events."
+    }
+  }
+}

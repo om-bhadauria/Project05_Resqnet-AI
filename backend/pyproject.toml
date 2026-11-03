@@ -1,0 +1,11 @@
+[project]
+name = "resqnet-ai-backend"
+version = "0.1.0"
+description = "Local-only FastAPI prototype for RESQNET AI"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--basetemp=backend/.test-tmp -p no:cacheprovider"
+

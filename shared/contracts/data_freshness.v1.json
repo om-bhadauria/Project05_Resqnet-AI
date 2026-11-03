@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/data_freshness.v1.json",
+  "title": "DataFreshness",
+  "description": "Shared freshness vocabulary for provider records and canonical events. current means the newest provider-supplied timestamp is inside the documented window. stale means it is older. unknown means no usable provider timestamp was supplied. unavailable is a source-health state: no successful fetch has ever completed and the last ingestion attempt failed. Missing timestamps are never treated as current, and stale data must never be shown as live. unavailable does not mean the hazard is absent and is never applied to a canonical event. Freshness is computed from provider timestamps, not from the internal ingestion time. Phase 1A windows: events 360 minutes, sources max(60, 2 x expected interval) minutes or 1440 minutes when no interval is declared.",
+  "type": "string",
+  "enum": ["current", "stale", "unknown", "unavailable"]
+}

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://resqnet.local/contracts/weather_context.v1.json",
+  "title": "WeatherContextEnvelope",
+  "description": "Version 1 contract for read-only, provider-attributed rainfall context. Weather context is separate from incident reports, verification status, and synthetic risk polygons.",
+  "type": "object",
+  "required": ["data", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["request_id"],
+      "properties": {
+        "request_id": { "type": "string" }
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "status",
+        "message",
+        "location",
+        "units",
+        "retrieved_at",
+        "freshness",
+        "stale_after_minutes",
+        "provenance",
+        "limitations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["available", "unavailable"],
+          "description": "Availability of provider data for this point. Unavailable is a normal degraded state, not an incident assertion."
+        },
+        "reason": {
+          "type": ["string", "null"],
+          "enum": ["disabled", "timeout", "rate_limited", "provider_error", "invalid_response", null],
+          "description": "Reason for unavailability; null when status is available."
+        },
+        "message": { "type": "string" },
+        "location": {
+          "type": "object",
+          "required": ["latitude", "longitude"],
+          "additionalProperties": false,
+          "properties": {
+            "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+            "longitude": { "type": "number", "minimum": -180, "maximum": 180 }
+          },
+          "description": "WGS84 point for which context was requested."
+        },
+        "units": {
+          "type": "object",
+          "required": ["precipitation", "probability", "temperature", "wind_speed"],
+          "additionalProperties": false,
+          "properties": {
+            "precipitation": { "type": "string", "const": "mm" },
+            "probability": { "type": "string", "const": "percent" },
+            "temperature": { "type": "string", "const": "celsius" },
+            "wind_speed": { "type": "string", "const": "km/h" }
+          }
+        },
+        "current": {
+          "type": ["object", "null"],
+          "description": "Provider model current conditions. Not a rain-gauge or station observation.",
+          "required": ["time", "precipitation_mm", "data_kind", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "time": { "type": "string", "format": "date-time" },
+            "precipitation_mm": { "type": "number", "minimum": 0 },
+            "rain_mm": { "type": ["number", "null"], "minimum": 0 },
+            "showers_mm": { "type": ["number", "null"], "minimum": 0 },
+            "temperature_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
+            "apparent_temperature_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
+            "relative_humidity_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "wind_speed_kmh": { "type": ["number", "null"], "minimum": 0, "maximum": 500 },
+            "wind_gusts_kmh": { "type": ["number", "null"], "minimum": 0, "maximum": 500 },
+            "wind_direction_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 360 },
+            "weather_code": { "type": ["integer", "null"], "minimum": 0, "maximum": 99 },
+            "cloud_cover_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "data_kind": { "type": "string", "const": "model_current" },
+            "note": { "type": "string" }
+          }
+        },
+        "forecast": {
+          "type": ["object", "null"],
+          "description": "Provider model forecast for the next hours. Not an observed measurement.",
+          "required": ["start", "end", "precipitation_sum_mm", "data_kind", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "start": { "type": "string", "format": "date-time" },
+            "end": { "type": "string", "format": "date-time" },
+            "precipitation_sum_mm": { "type": "number", "minimum": 0 },
+            "max_probability_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "temperature_min_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
+            "temperature_max_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
+            "max_wind_speed_kmh": { "type": ["number", "null"], "minimum": 0, "maximum": 500 },
+            "data_kind": { "type": "string", "const": "model_forecast" },
+            "note": { "type": "string" }
+          }
+        },
+        "retrieved_at": { "type": "string", "format": "date-time" },
+        "freshness": {
+          "type": "string",
+          "enum": ["current", "stale", "unavailable"],
+          "description": "Stale or unavailable data must never be interpreted as confirming or ruling out flooding."
+        },
+        "stale_after_minutes": { "type": "integer", "minimum": 1 },
+        "retry_after_seconds": { "type": ["integer", "null"], "minimum": 0 },
+        "cache": {
+          "type": ["object", "null"],
+          "description": "Server-side short-lived cache metadata. Null when caching is not configured. Hits reuse the original retrieved_at and recompute freshness; unavailable responses are never cached.",
+          "required": ["status", "ttl_seconds", "key_precision_decimals"],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["hit", "miss", "bypass"],
+              "description": "hit reuses a stored response; miss fetched and stored a new one; bypass did not store the response."
+            },
+            "cached_at": { "type": ["string", "null"], "format": "date-time" },
+            "ttl_seconds": { "type": "integer", "minimum": 1 },
+            "age_seconds": { "type": ["number", "null"], "minimum": 0 },
+            "key_precision_decimals": { "type": "integer", "minimum": 0, "maximum": 6 }
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "required": ["provider", "provider_url", "attribution", "license", "retrieval", "is_demo"],
+          "additionalProperties": false,
+          "properties": {
+            "provider": { "type": "string" },
+            "provider_url": { "type": "string" },
+            "attribution": { "type": "string" },
+            "license": { "type": "string" },
+            "retrieval": { "type": "string", "const": "backend_adapter" },
+            "is_demo": { "type": "boolean", "const": false }
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

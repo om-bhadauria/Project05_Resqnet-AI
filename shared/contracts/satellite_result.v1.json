@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://resqnet.local/contracts/satellite_result.v1.json",
+  "title": "SatelliteAnalysisResultEnvelope",
+  "description": "Version 1 contract for an analysis result. Phase 2A creates no result rows; the contract defines the provenance and quality fields a future processor must supply. Flood extent geometry is present only when actually computed.",
+  "type": "object",
+  "required": ["data", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["request_id"],
+      "properties": { "request_id": { "type": "string" } }
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "id",
+        "job_id",
+        "aoi_id",
+        "acquisition_id",
+        "status",
+        "method_version",
+        "algorithm",
+        "parameters",
+        "baseline_product_id",
+        "event_product_id",
+        "computed_at",
+        "extent_area_km2",
+        "flood_pixel_count",
+        "valid_pixel_count",
+        "no_data_pixel_count",
+        "confidence",
+        "quality",
+        "limitations",
+        "error_category",
+        "error_detail",
+        "is_demo",
+        "created_at",
+        "provenance",
+        "flood_extents"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "job_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "aoi_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "acquisition_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "status": { "type": "string", "enum": ["succeeded", "failed", "no_data"] },
+        "method_version": { "type": "string" },
+        "algorithm": { "type": "string" },
+        "parameters": { "type": "object" },
+        "baseline_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "event_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "computed_at": { "type": ["string", "null"] },
+        "extent_area_km2": { "type": ["number", "null"], "minimum": 0 },
+        "flood_pixel_count": { "type": ["integer", "null"], "minimum": 0 },
+        "valid_pixel_count": { "type": ["integer", "null"], "minimum": 0 },
+        "no_data_pixel_count": { "type": ["integer", "null"], "minimum": 0 },
+        "confidence": {
+          "type": "string",
+          "enum": ["unassessed", "low", "medium", "high"]
+        },
+        "quality": { "type": "object" },
+        "limitations": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "error_category": { "type": ["string", "null"], "maxLength": 64 },
+        "error_detail": { "type": ["string", "null"], "maxLength": 200 },
+        "is_demo": { "type": "boolean" },
+        "created_at": { "type": "string", "pattern": "Z$" },
+        "provenance": {
+          "type": "object",
+          "required": [
+            "provider",
+            "provider_url",
+            "attribution",
+            "license",
+            "retrieval",
+            "baseline_product_id",
+            "event_product_id",
+            "algorithm",
+            "method_version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "provider": { "type": "string", "const": "copernicus_cdse" },
+            "provider_url": { "type": "string" },
+            "attribution": { "type": "string" },
+            "license": { "type": "string" },
+            "retrieval": { "type": "string", "const": "provider_catalog" },
+            "baseline_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+            "event_product_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+            "algorithm": { "type": "string" },
+            "method_version": { "type": "string" }
+          }
+        },
+        "flood_extents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "geometry",
+              "area_km2",
+              "method_version",
+              "confidence",
+              "quality",
+              "is_demo",
+              "created_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+              "geometry": { "type": "object" },
+              "area_km2": { "type": "number", "minimum": 0 },
+              "method_version": { "type": "string" },
+              "confidence": {
+                "type": "string",
+                "enum": ["unassessed", "low", "medium", "high"]
+              },
+              "quality": { "type": "object" },
+              "is_demo": { "type": "boolean" },
+              "created_at": { "type": "string", "pattern": "Z$" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

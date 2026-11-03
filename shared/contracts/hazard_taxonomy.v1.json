@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/hazard_taxonomy.v1.json",
+  "title": "HazardTaxonomyEnvelope",
+  "description": "Response of GET /api/v1/hazards. Hazard identifiers are stable, lowercase, machine-readable strings and are rejected when unknown. The taxonomy is code-defined and versioned so a new hazard does not require rewriting stored rows. legacy_incident_categories documents the one-way mapping from pre-taxonomy citizen incident categories; those incident values and endpoints are unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data", "meta"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["request_id"],
+      "properties": {
+        "request_id": { "type": "string" }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "hazards", "legacy_incident_category_mapping"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "hazards": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "description", "legacy_incident_categories"],
+            "properties": {
+              "id": { "$ref": "#/$defs/hazardId" },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "legacy_incident_categories": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "legacy_incident_category_mapping": {
+          "type": "object",
+          "required": ["flood", "urban_waterlogging"],
+          "additionalProperties": { "$ref": "#/$defs/hazardId" },
+          "properties": {
+            "flood": { "const": "flood" },
+            "urban_waterlogging": { "const": "urban_flood" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hazardId": {
+      "type": "string",
+      "enum": [
+        "cyclone",
+        "tropical_storm",
+        "flood",
+        "urban_flood",
+        "earthquake",
+        "wildfire",
+        "tsunami",
+        "landslide",
+        "volcanic_activity",
+        "drought",
+        "heatwave",
+        "severe_storm",
+        "extreme_weather",
+        "other"
+      ]
+    }
+  }
+}

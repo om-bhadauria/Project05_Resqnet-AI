@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://resqnet.local/contracts/satellite_discovery.v1.json",
+  "title": "SatelliteDiscoveryEnvelope",
+  "description": "Version 1 contract for a catalog discovery response. Discovery returns provider metadata only. It does not download imagery, confirm flooding, or change incident verification.",
+  "type": "object",
+  "required": ["data", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["request_id"],
+      "properties": { "request_id": { "type": "string" } }
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "aoi_id",
+        "provider",
+        "collections",
+        "window_start",
+        "window_end",
+        "requested_limit",
+        "returned_count",
+        "created_count",
+        "updated_count",
+        "unchanged_count",
+        "skipped_count",
+        "truncated",
+        "discovered_at",
+        "products",
+        "limitations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "aoi_id": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$" },
+        "provider": { "type": "string", "const": "copernicus_cdse" },
+        "collections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["sentinel-1-grd", "sentinel-2-l2a"]
+          }
+        },
+        "window_start": { "type": "string", "pattern": "Z$" },
+        "window_end": { "type": "string", "pattern": "Z$" },
+        "requested_limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "returned_count": { "type": "integer", "minimum": 0 },
+        "created_count": { "type": "integer", "minimum": 0 },
+        "updated_count": { "type": "integer", "minimum": 0 },
+        "unchanged_count": { "type": "integer", "minimum": 0 },
+        "skipped_count": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" },
+        "discovered_at": { "type": "string", "pattern": "Z$" },
+        "products": {
+          "type": "array",
+          "items": { "$ref": "satellite_product.v1.json#/$defs/product" }
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

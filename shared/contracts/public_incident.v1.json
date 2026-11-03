@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.resqnet.local/public_incident.v1.json",
+  "title": "PublicIncident",
+  "description": "Privacy-reduced incident record returned by the public GET /api/v1/incidents and GET /api/v1/incidents/{incident_id} endpoints. It excludes reporter identity and linkage, organization, source, description, stored geometry, exact coordinates, and the stored location label. Public labels are server-generated and never contain citizen free text, regardless of verification status. Rejected reports are excluded from the public feed and return 404 from public detail, so verification_status here does not include rejected.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "summary",
+    "location",
+    "observed_at",
+    "reported_at",
+    "observed_status",
+    "estimated_risk",
+    "verification_status",
+    "is_demo",
+    "data_classification"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Opaque incident identifier."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["flood", "urban_waterlogging"],
+      "description": "Observed incident category."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Server-generated summary. Never contains citizen free text, reporter identity, or source details."
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "latitude", "longitude", "precision", "precision_meters"],
+      "description": "Approximate public location with a server-generated label. Exact stored coordinates and the stored location label are never published.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Server-generated generic area label. Never contains citizen-supplied or stored location text, regardless of verification status."
+        },
+        "latitude": {
+          "type": ["number", "null"],
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "description": "Rounded WGS84 latitude, or null when no coordinates were supplied."
+        },
+        "longitude": {
+          "type": ["number", "null"],
+          "minimum": -180.0,
+          "maximum": 180.0,
+          "description": "Rounded WGS84 longitude, or null when no coordinates were supplied."
+        },
+        "precision": {
+          "type": "string",
+          "enum": ["coarse", "approximate", "unavailable"],
+          "description": "coarse = 2 decimal degrees (~1.1 km) for unverified/under_review; approximate = 3 decimal degrees (~110 m) for corroborated/verified; unavailable = no coordinates."
+        },
+        "precision_meters": {
+          "type": ["integer", "null"],
+          "description": "Nominal rounding radius in meters, or null when coordinates are unavailable."
+        }
+      }
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 timestamp with Z or an explicit UTC offset."
+    },
+    "reported_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 timestamp with Z or an explicit UTC offset."
+    },
+    "observed_status": {
+      "type": "string",
+      "enum": ["reported", "triaged", "active", "resolved"],
+      "description": "Observed lifecycle state. Independent of verification and estimated risk."
+    },
+    "estimated_risk": {
+      "type": "string",
+      "enum": ["high", "elevated", "lower", "unknown"],
+      "description": "Estimated risk. Independent of observed status and verification; lower is not a safety guarantee."
+    },
+    "verification_status": {
+      "type": "string",
+      "enum": ["unverified", "under_review", "corroborated", "verified"],
+      "description": "Verification state visible publicly. Rejected records are withheld entirely."
+    },
+    "is_demo": {
+      "type": "boolean",
+      "description": "True when the record is simulated demo data."
+    },
+    "data_classification": {
+      "type": "string",
+      "enum": ["demo", "operational"],
+      "description": "Explicit provenance marker so simulated records are never presented as operational observations."
+    }
+  }
+}

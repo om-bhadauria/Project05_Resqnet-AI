@@ -1,0 +1,281 @@
+/*
+ * Renderer-only globe module. Dark map-first surface with a compact control
+ * rail and a legend that keeps official events and public reports visibly
+ * separate. All colours describe UI chrome, never a risk or hazard level.
+ */
+
+:root {
+  --rq-text: #e8f1f8;
+  --rq-text-secondary: #a7b6c4;
+  --rq-muted: #7e8f9f;
+  --rq-line: rgba(120, 150, 176, 0.22);
+  --rq-line-accent: rgba(104, 196, 226, 0.42);
+  --rq-accent: #68c4e2;
+  --rq-accent-strong: #8ad6ee;
+  --rq-accent-soft: rgba(104, 196, 226, 0.12);
+  --rq-font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --rq-font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #061019;
+}
+
+body {
+  color: var(--rq-text);
+  font-family: var(--rq-font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+.rq-globe-module {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #061019;
+}
+
+.rq-globe-canvas {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #061019;
+}
+
+.rq-geo-map-shell,
+.rq-geo-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rq-geo-map {
+  background: #061019;
+}
+
+.rq-geo-map canvas:focus-visible {
+  outline: 2px solid var(--rq-accent);
+  outline-offset: -2px;
+}
+
+.rq-geo-map-failure,
+.rq-globe-failure,
+.rq-globe-unavailable {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1030;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(360px, calc(100% - 32px));
+  padding: 14px 16px;
+  border: 1px solid rgba(211, 160, 74, 0.5);
+  border-radius: 10px;
+  background: rgba(9, 14, 21, 0.96);
+  color: var(--rq-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  transform: translate(-50%, -50%);
+}
+
+.rq-geo-map-failure strong,
+.rq-globe-failure,
+.rq-globe-unavailable strong {
+  color: var(--rq-text);
+}
+
+.rq-globe-unavailable {
+  position: absolute;
+}
+
+.rq-globe-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rq-text-secondary);
+  font-size: 0.8rem;
+}
+
+.rq-globe-toolbar {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 1100;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+
+.rq-globe-group {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 5px 6px 6px;
+  border: 1px solid var(--rq-line);
+  border-radius: 10px;
+  background: rgba(9, 16, 24, 0.9);
+  backdrop-filter: blur(8px);
+}
+
+.rq-globe-group legend {
+  padding: 0 4px;
+  color: var(--rq-muted);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rq-globe-button {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rq-text-secondary);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.rq-globe-button:hover,
+.rq-globe-button:focus-visible {
+  border-color: var(--rq-line-accent);
+  color: var(--rq-text);
+  outline: none;
+}
+
+.rq-globe-button.is-active {
+  border-color: var(--rq-line-accent);
+  background: var(--rq-accent-soft);
+  color: var(--rq-accent-strong);
+}
+
+.rq-globe-legend {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: min(290px, calc(100% - 24px));
+  max-height: 46%;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--rq-line);
+  border-radius: 12px;
+  background: rgba(9, 16, 24, 0.92);
+  backdrop-filter: blur(8px);
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.rq-globe-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rq-globe-legend-row strong {
+  flex: 1;
+  color: var(--rq-text);
+  font-weight: 600;
+}
+
+.rq-globe-legend-row span:last-child {
+  color: var(--rq-text-secondary);
+  font-family: var(--rq-font-mono);
+}
+
+.rq-globe-swatch {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.rq-globe-swatch-event {
+  border: 2px solid #68c4e2;
+  background: transparent;
+}
+
+.rq-globe-swatch-report {
+  border: 2px dashed #d3a04a;
+  background: transparent;
+}
+
+.rq-globe-legend p {
+  margin: 0;
+  color: var(--rq-muted);
+}
+
+.rq-globe-warning {
+  color: #e7c489 !important;
+}
+
+.rq-globe-aoi {
+  color: var(--rq-accent-strong) !important;
+  font-family: var(--rq-font-mono);
+}
+
+.rq-globe-scope-note {
+  padding-top: 6px;
+  border-top: 1px solid var(--rq-line);
+  font-size: 0.64rem;
+}
+
+.rq-geo-popup .maplibregl-popup-content {
+  padding: 9px 11px;
+  border: 1px solid var(--rq-line-accent);
+  border-radius: 8px;
+  background: rgba(9, 16, 24, 0.96);
+  color: var(--rq-text);
+  font-family: var(--rq-font-sans);
+  font-size: 0.72rem;
+}
+
+.rq-geo-popup .maplibregl-popup-tip {
+  border-top-color: rgba(9, 16, 24, 0.96);
+}
+
+.rq-geo-popup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rq-geo-popup-body strong {
+  font-size: 0.76rem;
+}
+
+.rq-geo-popup-body span {
+  color: var(--rq-text-secondary);
+  font-size: 0.68rem;
+}
+
+@media (max-width: 560px) {
+  .rq-globe-legend {
+    width: calc(100% - 24px);
+    max-height: 38%;
+  }
+
+  .rq-globe-button {
+    min-height: 34px;
+  }
+}

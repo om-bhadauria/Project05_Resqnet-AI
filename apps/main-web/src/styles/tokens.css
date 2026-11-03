@@ -1,0 +1,141 @@
+/*
+ * RESQNET-AI design tokens (Phase 1C)
+ *
+ * A single source of truth for colour, type, spacing, borders, radii, shadow,
+ * layout widths, navigation states, status indicators, and breakpoints.
+ * Components never hard-code a hex value for a shared role.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Surfaces: deep charcoal with a navy cast ---- */
+  --rq-bg: #080c12;
+  --rq-bg-raised: #0c121b;
+  --rq-surface: #0f1620;
+  --rq-surface-2: #121b27;
+  --rq-surface-3: #16212e;
+  --rq-surface-hover: #182433;
+
+  /* ---- Lines ---- */
+  --rq-line: #1d2836;
+  --rq-line-strong: #2a394b;
+  --rq-line-accent: rgba(104, 196, 226, 0.42);
+
+  /* ---- Text ---- */
+  --rq-text: #e4ebf3;
+  --rq-text-secondary: #a9b8c8;
+  --rq-text-muted: #7c8b9d;
+  --rq-text-faint: #5f6e80;
+  --rq-text-inverse: #08121b;
+
+  /* ---- Accent: restrained cold cyan ---- */
+  --rq-accent: #68c4e2;
+  --rq-accent-strong: #8ad6ee;
+  --rq-accent-soft: rgba(104, 196, 226, 0.1);
+  --rq-accent-line: rgba(104, 196, 226, 0.32);
+
+  /* ---- Status: deliberately desaturated ---- */
+  --rq-good: #5fb99c;
+  --rq-good-soft: rgba(95, 185, 156, 0.11);
+  --rq-warn: #d3a04a;
+  --rq-warn-soft: rgba(211, 160, 74, 0.11);
+  --rq-bad: #cf7373;
+  --rq-bad-soft: rgba(207, 115, 115, 0.11);
+  --rq-neutral: #8f9eb0;
+  --rq-neutral-soft: rgba(143, 158, 176, 0.1);
+
+  /* ---- Hazard tones (icon + chip only, never status) ---- */
+  --rq-hazard-earthquake: #d3a04a;
+  --rq-hazard-flood: #64b8d8;
+  --rq-hazard-urban_flood: #56a9c9;
+  --rq-hazard-cyclone: #8ea9e0;
+  --rq-hazard-tropical_storm: #7d99d1;
+  --rq-hazard-wildfire: #d98d5f;
+  --rq-hazard-severe_storm: #93a6c4;
+  --rq-hazard-extreme_weather: #a3b3c9;
+  --rq-hazard-tsunami: #7f9bd6;
+  --rq-hazard-landslide: #b09372;
+  --rq-hazard-volcanic_activity: #c47d7d;
+  --rq-hazard-drought: #bfa96f;
+  --rq-hazard-heatwave: #d48670;
+  --rq-hazard-other: #93a1b2;
+
+  /* ---- Typography ---- */
+  --rq-font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --rq-font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono",
+    "Roboto Mono", Menlo, Consolas, monospace;
+
+  --rq-text-2xs: 0.66rem;
+  --rq-text-xs: 0.72rem;
+  --rq-text-sm: 0.8rem;
+  --rq-text-base: 0.875rem;
+  --rq-text-md: 0.95rem;
+  --rq-text-lg: 1.08rem;
+  --rq-text-xl: 1.32rem;
+  --rq-text-2xl: clamp(1.5rem, 2.4vw, 1.85rem);
+
+  --rq-leading-tight: 1.25;
+  --rq-leading-normal: 1.5;
+  --rq-leading-relaxed: 1.65;
+
+  --rq-tracking-wide: 0.14em;
+  --rq-tracking-label: 0.08em;
+
+  /* ---- Spacing ---- */
+  --rq-space-1: 4px;
+  --rq-space-2: 8px;
+  --rq-space-3: 12px;
+  --rq-space-4: 16px;
+  --rq-space-5: 20px;
+  --rq-space-6: 24px;
+  --rq-space-7: 32px;
+  --rq-space-8: 40px;
+  --rq-space-9: 56px;
+
+  /* ---- Radii: restrained, no inflated card corners ---- */
+  --rq-radius-xs: 3px;
+  --rq-radius-sm: 5px;
+  --rq-radius-md: 7px;
+  --rq-radius-lg: 9px;
+  --rq-radius-pill: 999px;
+
+  /* ---- Shadows: depth from borders first ---- */
+  --rq-shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.02) inset,
+    0 10px 30px rgba(0, 0, 0, 0.18);
+  --rq-shadow-overlay: 0 18px 50px rgba(0, 0, 0, 0.42);
+  --rq-shadow-toast: 0 14px 40px rgba(0, 0, 0, 0.45);
+
+  /* ---- Layout ---- */
+  --rq-sidebar-width: 264px;
+  --rq-sidebar-width-collapsed: 76px;
+  --rq-header-height: 68px;
+  --rq-content-max: 1560px;
+  --rq-gutter: 28px;
+  --rq-gutter-tight: 16px;
+
+  /* ---- Navigation states ---- */
+  --rq-nav-item-height: 38px;
+  --rq-nav-active-bg: rgba(104, 196, 226, 0.09);
+  --rq-nav-active-text: #dff6ff;
+  --rq-nav-hover-bg: rgba(255, 255, 255, 0.035);
+  --rq-nav-disabled-text: #5c6a7b;
+
+  /* ---- Focus and motion ---- */
+  --rq-focus-ring: 0 0 0 2px var(--rq-bg), 0 0 0 4px var(--rq-accent);
+  --rq-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --rq-duration-fast: 120ms;
+  --rq-duration: 180ms;
+  --rq-duration-slow: 320ms;
+
+  /* ---- Breakpoints (custom properties cannot be used inside media
+     queries, so shell.css repeats these literal values) ---- */
+  --rq-bp-wide: 1280px;
+  --rq-bp-desktop: 1100px;
+  --rq-bp-laptop: 1024px;
+  --rq-bp-drawer: 960px;
+  --rq-bp-tablet: 860px;
+  --rq-bp-mobile: 640px;
+  --rq-bp-narrow: 420px;
+}

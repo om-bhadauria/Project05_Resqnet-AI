@@ -1,0 +1,42 @@
+# Render Blueprint for the shared FastAPI backend.
+# Deploy only from a Git repository connected to Render; Render has no local
+# directory upload. The free PostgreSQL plan expires 30 days after creation.
+services:
+  - type: web
+    name: resqnet-api
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: RESQNET_ENV
+        value: production
+      - key: RESQNET_SEED_DEMO_DATA
+        value: "false"
+      - key: RESQNET_DEMO_AUTO_LOGIN
+        value: "false"
+      - key: RESQNET_STORAGE_ENABLED
+        value: "false"
+      - key: RESQNET_WEATHER_PROVIDER
+        value: open_meteo
+      - key: RESQNET_TOKEN_SECRET
+        generateValue: true
+      - key: RESQNET_DATABASE_URL
+        fromDatabase:
+          name: resqnet-postgres
+          property: connectionString
+      - key: RESQNET_CORS_ORIGINS
+        sync: false
+
+databases:
+  - name: resqnet-postgres
+    databaseName: resqnet
+    user: resqnet
+    plan: free
+    region: oregon

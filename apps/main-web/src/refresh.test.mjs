@@ -1,0 +1,719 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { loadTestModule } from "./test/harness.mjs";
+import { NOW, makeDataSource } from "./test/fixtures.mjs";
+
+const ui = await loadTestModule();
+const { refresh, api, createElement } = ui;
+const render = ui.renderToStaticMarkup;
+
+const ZERO_TOTALS = {
+  providers_total: 3,
+  providers_completed: 0,
+  providers_succeeded: 0,
+  providers_failed: 0,
+  received: 0,
+  accepted: 0,
+  rejected: 0,
+  inserted: 0,
+  updated: 0,
+  duplicates: 0,
+};
+
+function makeProvider(overrides = {}) {
+  return {
+    provider_id: "gdacs",
+    status: "pending",
+    received: 0,
+    accepted: 0,
+    rejected: 0,
+    inserted: 0,
+    updated: 0,
+    duplicates: 0,
+    error_category: null,
+    error_detail: null,
+    started_at: null,
+    finished_at: null,
+    ...overrides,
+  };
+}
+
+function makeJob(overrides = {}) {
+  return {
+    id: "job-1",
+    status: "queued",
+    trigger: "manual",
+    requested_providers: ["gdacs", "eonet", "usgs"],
+    providers: [
+      makeProvider({ provider_id: "gdacs" }),
+      makeProvider({ provider_id: "eonet" }),
+      makeProvider({ provider_id: "usgs" }),
+    ],
+    totals: { ...ZERO_TOTALS },
+    requested_at: "2026-10-30T07:00:00Z",
+    started_at: null,
+    finished_at: null,
+    cooldown_until: null,
+    error_category: null,
+    error_detail: null,
+    ...overrides,
+  };
+}
+
+function statusData(overrides = {}) {
+  return {
+    mode: "manual",
+    allowed_providers: ["gdacs", "eonet", "usgs"],
+    active_job: null,
+    latest_job: null,
+    cooldown_active: false,
+    cooldown_retry_after_seconds: 0,
+    cooldown_until: null,
+    ...overrides,
+  };
+}
+
+function fakeApi() {
+  const calls = { post: [], get: [] };
+  const postQueue = [];
+  const getQueue = [];
+  return {
+    calls,
+    postQueue,
+    getQueue,
+    api: {
+      async post(path, options) {
+        calls.post.push({ path, options });
+        const next = postQueue.shift();
+        if (next instanceof Error) {
+          throw next;
+        }
+        return { data: next, meta: { request_id: "req" } };
+      },
+      async get(path, options) {
+        calls.get.push({ path, options });
+        const next = getQueue.shift();
+        if (next instanceof Error) {
+          throw next;
+        }
+        return { data: next, meta: { request_id: "req" } };
+      },
+    },
+  };
+}
+
+function controllerFor(client, overrides = {}) {
+  const events = { jobs: [], active: [], errors: [], cooldowns: [], complete: 0 };
+  const deps = {
+    client,
+    mode: "live",
+    onJob: (job) => events.jobs.push(job),
+    onActiveChange: (active) => events.active.push(active),
+    onError: (message) => events.errors.push(message),
+    onCooldown: (seconds) => events.cooldowns.push(seconds),
+    onComplete: () => {
+      events.complete += 1;
+    },
+    pollIntervalMs: 1,
+    sleep: async () => {},
+    now: () => NOW,
+    ...overrides,
+  };
+  return { events, controller: new refresh.RefreshController(deps) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Availability and labels                                             */
+/* ------------------------------------------------------------------ */
+
+test("refresh availability distinguishes showcase, running, cooldown, and loading", () => {
+  assert.equal(
+    refresh.canTriggerRefresh({ mode: "live", job: null, cooldownSeconds: 0 }),
+    true,
+  );
+
+  const showcase = refresh.refreshDisabledReason({
+    mode: "showcase",
+    job: null,
+    cooldownSeconds: 0,
+  });
+  assert.match(showcase, /unavailable in offline showcase mode/);
+
+  const running = refresh.refreshDisabledReason({
+    mode: "live",
+    job: makeJob({ status: "running" }),
+    cooldownSeconds: 0,
+  });
+  assert.match(running, /already running/);
+
+  const cooling = refresh.refreshDisabledReason({
+    mode: "live",
+    job: null,
+    cooldownSeconds: 12,
+  });
+  assert.match(cooling, /available in 12s/);
+
+  const loading = refresh.refreshDisabledReason({
+    mode: "live",
+    job: null,
+    cooldownSeconds: 0,
+    dataLoading: true,
+  });
+  assert.match(loading, /still loading/);
+});
+
+test("job labels and totals are derived from the API response only", () => {
+  const running = makeJob({
+    status: "running",
+    totals: { ...ZERO_TOTALS, providers_completed: 1 },
+  });
+  assert.equal(refresh.refreshStatusLabel(running), "Refreshing 1/3 providers");
+  assert.equal(refresh.refreshHint(running), "1/3 providers");
+  assert.equal(refresh.isRefreshJobActive(running), true);
+
+  const finished = makeJob({
+    status: "partial",
+    totals: {
+      ...ZERO_TOTALS,
+      providers_completed: 3,
+      providers_succeeded: 2,
+      providers_failed: 1,
+      received: 30,
+      accepted: 21,
+      rejected: 1,
+      inserted: 7,
+      updated: 1,
+      duplicates: 13,
+    },
+  });
+  assert.equal(refresh.refreshStatusLabel(finished), "Refresh finished with provider errors");
+  assert.deepEqual(refresh.refreshCounts(finished.totals), {
+    newCount: 7,
+    updatedCount: 1,
+    duplicateCount: 13,
+    rejectedCount: 1,
+    failedProviders: 1,
+  });
+  assert.equal(refresh.isTerminalRefreshStatus(finished.status), true);
+  assert.match(refresh.refreshHint(finished), /7 new/);
+  assert.match(refresh.refreshHint(finished), /1 failed/);
+
+  assert.equal(refresh.refreshProviderLabel(makeProvider({ status: "pending" })), "Queued");
+  assert.equal(refresh.refreshProviderLabel(makeProvider({ status: "partial" })), "Partially succeeded");
+  assert.equal(refresh.providerDisplayName("eonet"), "NASA EONET");
+  assert.equal(refresh.providerDisplayName("unknown"), "UNKNOWN");
+});
+
+test("duration and cooldown use the job timestamps and a supplied clock", () => {
+  const job = makeJob({
+    status: "succeeded",
+    started_at: "2026-10-30T07:00:00Z",
+    finished_at: "2026-10-30T07:02:05Z",
+  });
+  assert.equal(refresh.formatRefreshDuration(job, NOW), "2m 05s");
+  assert.equal(refresh.formatRefreshDuration(makeJob(), NOW), "Not started");
+
+  const cooling = makeJob({ cooldown_until: "2026-10-30T07:05:30Z" });
+  assert.equal(refresh.refreshCooldownRemaining(cooling, NOW), 330);
+  assert.equal(refresh.refreshCooldownRemaining(cooling, NOW + 400_000), 0);
+});
+
+test("refresh errors explain conflicts, throttling, and unavailability safely", () => {
+  const conflict = new api.ApiError("http", "raw", { status: 409 });
+  assert.match(refresh.describeRefreshError(conflict), /already running/);
+
+  const throttled = new api.ApiError("http", "raw", {
+    status: 429,
+    retryAfterSeconds: 9,
+  });
+  assert.match(refresh.describeRefreshError(throttled), /9 seconds/);
+  assert.match(
+    refresh.describeRefreshError(new api.ApiError("http", "raw", { status: 503 })),
+    /unavailable/,
+  );
+  assert.match(
+    refresh.describeRefreshError(new api.ApiError("http", "raw", { status: 422 })),
+    /provider selection/,
+  );
+  assert.match(
+    refresh.describeRefreshError(new api.ApiError("timeout", "raw")),
+    /timed out/,
+  );
+});
+
+/* ------------------------------------------------------------------ */
+/* Job runner                                                          */
+/* ------------------------------------------------------------------ */
+
+test("refreshing all providers posts one empty body and polls to completion", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(
+    makeJob({ status: "running", totals: { ...ZERO_TOTALS, providers_completed: 0 } }),
+  );
+  fake.getQueue.push(
+    makeJob({ status: "running", totals: { ...ZERO_TOTALS, providers_completed: 2 } }),
+  );
+  fake.getQueue.push(
+    makeJob({
+      status: "succeeded",
+      started_at: "2026-10-30T07:00:00Z",
+      finished_at: "2026-10-30T07:00:20Z",
+      totals: { ...ZERO_TOTALS, providers_completed: 3, providers_succeeded: 3 },
+    }),
+  );
+
+  const seen = [];
+  const result = await refresh.runRefreshJob(fake.api, {
+    onJob: (job) => seen.push(job.status),
+    pollIntervalMs: 1,
+    maxWaitMs: 60_000,
+    now: () => NOW,
+    sleep: async () => {},
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(seen, ["running", "running", "succeeded"]);
+  assert.equal(fake.calls.post.length, 1);
+  assert.equal(fake.calls.post[0].path, "ingestion/refresh");
+  assert.deepEqual(fake.calls.post[0].options.body, {});
+  assert.deepEqual(
+    fake.calls.get.map((call) => call.path),
+    ["ingestion/refresh/job-1", "ingestion/refresh/job-1"],
+  );
+});
+
+test("refreshing one provider sends only that provider identifier", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(makeJob({ status: "succeeded", requested_providers: ["usgs"] }));
+
+  const onJob = [];
+  await refresh.runRefreshJob(fake.api, {
+    providers: ["usgs"],
+    onJob: (job) => onJob.push(job),
+    sleep: async () => {},
+    now: () => NOW,
+  });
+
+  assert.deepEqual(fake.calls.post[0].options.body, { providers: ["usgs"] });
+  assert.equal(fake.calls.get.length, 0);
+  assert.equal(onJob.length, 2);
+});
+
+test("polling stops at a terminal status and never invents success", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(
+    makeJob({
+      status: "partial",
+      totals: { ...ZERO_TOTALS, providers_completed: 3, providers_succeeded: 2, providers_failed: 1 },
+    }),
+  );
+
+  let completed = 0;
+  const result = await refresh.runRefreshJob(fake.api, {
+    onComplete: () => {
+      completed += 1;
+    },
+    sleep: async () => {},
+    now: () => NOW,
+  });
+  assert.equal(result.status, "partial");
+  assert.equal(completed, 1);
+  assert.equal(fake.calls.get.length, 0);
+});
+
+test("a stalled job raises a bounded polling timeout instead of hanging", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(makeJob({ status: "running" }));
+
+  await assert.rejects(
+    () =>
+      refresh.runRefreshJob(fake.api, {
+        maxWaitMs: 0,
+        pollIntervalMs: 1,
+        now: () => NOW,
+        sleep: async () => {},
+      }),
+    (error) => error instanceof refresh.RefreshPollTimeoutError,
+  );
+});
+
+test("an aborted poll makes no further status requests", async () => {
+  const fake = fakeApi();
+  const aborted = new AbortController();
+  aborted.abort();
+
+  await assert.rejects(
+    () =>
+      refresh.pollRefreshJob(fake.api, makeJob({ status: "running" }), {
+        signal: aborted.signal,
+        pollIntervalMs: 1,
+        now: () => NOW,
+        sleep: async () => {},
+      }),
+    (error) => error instanceof api.ApiError && error.code === "aborted",
+  );
+  assert.equal(fake.calls.get.length, 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* Controller guard and reload behaviour                               */
+/* ------------------------------------------------------------------ */
+
+test("showcase mode never posts, never polls, and explains why", async () => {
+  const fake = fakeApi();
+  const { events, controller } = controllerFor(fake.api, { mode: "showcase" });
+
+  const result = await controller.start();
+  assert.equal(result, null);
+  assert.equal(fake.calls.post.length, 0);
+  assert.equal(fake.calls.get.length, 0);
+  assert.deepEqual(events.active, []);
+  assert.equal(events.complete, 0);
+  assert.match(events.errors[0], /unavailable in offline showcase mode/);
+});
+
+test("a repeated click while a job runs creates no second request", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const calls = [];
+  let statusCalls = 0;
+  const client = {
+    async post(path, options) {
+      calls.push({ path, options });
+      await gate;
+      return { data: makeJob({ status: "running" }), meta: { request_id: "req" } };
+    },
+    async get() {
+      statusCalls += 1;
+      return { data: makeJob({ status: "succeeded" }), meta: { request_id: "req" } };
+    },
+  };
+  const { events, controller } = controllerFor(client);
+
+  const first = controller.start();
+  assert.equal(controller.isActive(), true);
+  const second = await controller.start();
+  assert.equal(second, null);
+  assert.equal(calls.length, 1);
+
+  release();
+  const finished = await first;
+  assert.equal(finished.status, "succeeded");
+  assert.equal(statusCalls, 1);
+  assert.equal(events.complete, 1);
+  assert.deepEqual(events.active, [true, false]);
+});
+
+test("a completed job reloads datasets and applies the server cooldown", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(
+    makeJob({
+      status: "succeeded",
+      started_at: "2026-10-30T07:00:00Z",
+      finished_at: "2026-10-30T07:00:10Z",
+      cooldown_until: "2026-10-30T07:05:20Z",
+    }),
+  );
+  const { events, controller } = controllerFor(fake.api);
+
+  const job = await controller.start();
+  assert.equal(job.status, "succeeded");
+  assert.equal(events.complete, 1);
+  assert.equal(events.cooldowns.at(-1), 320);
+});
+
+test("conflict, cooldown, and storage errors surface as messages and reload state", async () => {
+  const conflict = fakeApi();
+  conflict.postQueue.push(
+    new api.ApiError("http", "raw conflict", { status: 409 }),
+  );
+  const conflictRun = controllerFor(conflict.api);
+  assert.equal(await conflictRun.controller.start(), null);
+  assert.match(conflictRun.events.errors.at(-1), /already running/);
+  assert.equal(conflictRun.events.complete, 1);
+
+  const cooling = fakeApi();
+  cooling.postQueue.push(
+    new api.ApiError("http", "raw throttle", {
+      status: 429,
+      retryAfterSeconds: 12,
+    }),
+  );
+  const coolingRun = controllerFor(cooling.api);
+  assert.equal(await coolingRun.controller.start(), null);
+  assert.match(coolingRun.events.errors.at(-1), /12 seconds/);
+  assert.equal(coolingRun.events.cooldowns.at(-1), 12);
+
+  const storage = fakeApi();
+  storage.postQueue.push(
+    new api.ApiError("http", "raw unavailable", { status: 503 }),
+  );
+  const storageRun = controllerFor(storage.api);
+  assert.equal(await storageRun.controller.start(), null);
+  assert.match(storageRun.events.errors.at(-1), /unavailable/);
+  assert.equal(storageRun.events.complete, 1);
+});
+
+test("an active server job is adopted without a second POST", async () => {
+  const fake = fakeApi();
+  fake.getQueue.push(
+    makeJob({ status: "succeeded", totals: { ...ZERO_TOTALS, providers_completed: 3 } }),
+  );
+  const { events, controller } = controllerFor(fake.api);
+
+  const result = await controller.track(makeJob({ status: "running" }));
+  assert.equal(result.status, "succeeded");
+  assert.equal(fake.calls.post.length, 0);
+  assert.equal(fake.calls.get.length, 1);
+  assert.equal(events.complete, 1);
+});
+
+test("a terminal server job is displayed without polling or reloading", async () => {
+  const fake = fakeApi();
+  const { events, controller } = controllerFor(fake.api);
+  const terminal = makeJob({ status: "failed" });
+
+  const result = await controller.track(terminal);
+  assert.equal(result, terminal);
+  assert.equal(fake.calls.post.length, 0);
+  assert.equal(fake.calls.get.length, 0);
+  assert.equal(events.jobs.at(-1), terminal);
+  assert.equal(events.complete, 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* Rendering                                                           */
+/* ------------------------------------------------------------------ */
+
+function panelProps(overrides = {}) {
+  return {
+    mode: "live",
+    job: null,
+    status: statusData(),
+    active: false,
+    error: null,
+    cooldownSeconds: 0,
+    now: NOW,
+    onRefreshAll: () => {},
+    onRefreshProvider: () => {},
+    onDismissError: () => {},
+    ...overrides,
+  };
+}
+
+function renderPanel(overrides = {}) {
+  return render(createElement(ui.RefreshPanel, panelProps(overrides)));
+}
+
+test("the showcase panel explains that live refresh is unavailable", () => {
+  const html = renderPanel({ mode: "showcase" });
+  assert.ok(
+    html.includes(
+      "Live refresh is unavailable in offline showcase mode. This build never contacts providers or the ingestion API.",
+    ),
+  );
+  assert.ok(html.includes("never calls the ingestion API"));
+  assert.ok(html.includes("Unavailable offline"));
+  assert.equal(html.includes("Refresh all providers"), false);
+});
+
+test("the live panel summarises job status, timing, totals, and provider errors", () => {
+  const job = makeJob({
+    status: "partial",
+    started_at: "2026-10-30T07:00:00Z",
+    finished_at: "2026-10-30T07:02:05Z",
+    providers: [
+      makeProvider({
+        provider_id: "gdacs",
+        status: "succeeded",
+        received: 20,
+        accepted: 16,
+        inserted: 5,
+        updated: 1,
+        duplicates: 10,
+      }),
+      makeProvider({
+        provider_id: "eonet",
+        status: "partial",
+        received: 10,
+        accepted: 5,
+        inserted: 2,
+        duplicates: 3,
+        rejected: 1,
+        error_detail: "1 record could not be validated",
+      }),
+      makeProvider({
+        provider_id: "usgs",
+        status: "failed",
+        error_category: "timeout",
+        error_detail: "The provider request timed out.",
+      }),
+    ],
+    totals: {
+      ...ZERO_TOTALS,
+      providers_completed: 3,
+      providers_succeeded: 2,
+      providers_failed: 1,
+      received: 30,
+      accepted: 21,
+      rejected: 1,
+      inserted: 7,
+      updated: 1,
+      duplicates: 13,
+    },
+  });
+  const html = renderPanel({ job });
+
+  assert.ok(html.includes("Refresh finished with provider errors"));
+  assert.ok(html.includes("2m 05s"));
+  assert.ok(html.includes("New"));
+  assert.ok(html.includes(">7</strong>"));
+  assert.ok(html.includes("Unchanged / duplicate"));
+  assert.ok(html.includes(">13</strong>"));
+  assert.ok(html.includes("Failed providers"));
+  assert.ok(html.includes("NASA EONET"));
+  assert.ok(html.includes("Partially succeeded"));
+  assert.ok(html.includes("1 record could not be validated"));
+  assert.ok(html.includes("The provider request timed out."));
+  assert.ok(html.includes("Refresh all providers"));
+  assert.match(html, /aria-label="Refresh NASA EONET only"/);
+  assert.equal(html.includes('disabled=""'), false);
+});
+
+test("a running job shows provider progress and disables further triggers", () => {
+  const job = makeJob({
+    status: "running",
+    started_at: "2026-10-30T07:00:00Z",
+    providers: [
+      makeProvider({ provider_id: "gdacs", status: "succeeded", inserted: 3 }),
+      makeProvider({ provider_id: "eonet", status: "running" }),
+      makeProvider({ provider_id: "usgs" }),
+    ],
+    totals: { ...ZERO_TOTALS, providers_completed: 1, providers_succeeded: 1 },
+  });
+  const html = renderPanel({ job, active: true });
+
+  assert.match(html, /role="progressbar"/);
+  assert.match(html, /aria-valuenow="1"/);
+  assert.match(html, /aria-valuemax="3"/);
+  assert.ok(html.includes("Refreshing"));
+  assert.ok(html.includes('disabled=""'));
+  assert.ok(html.includes("A live refresh is already running."));
+});
+
+test("a refresh error is announced and dismissible", () => {
+  const html = renderPanel({
+    error: "A live refresh is already running. Wait for it to finish.",
+  });
+  assert.match(html, /role="alert"/);
+  assert.ok(html.includes("A live refresh is already running. Wait for it to finish."));
+  assert.ok(html.includes("Dismiss refresh error"));
+});
+
+test("with no job the panel states that nothing has been requested", () => {
+  const html = renderPanel();
+  assert.ok(html.includes("No refresh job has been requested from this browser."));
+  assert.ok(html.includes("Refresh all providers"));
+});
+
+test("provider cards show per-provider refresh results and errors", () => {
+  const html = render(
+    createElement(ui.DataSourceCard, {
+      source: makeDataSource(),
+      now: NOW,
+      refreshProgress: makeProvider({
+        provider_id: "gdacs",
+        status: "partial",
+        inserted: 5,
+        updated: 1,
+        duplicates: 10,
+        error_detail: "1 record could not be validated",
+      }),
+      onRefresh: () => {},
+      refreshDisabled: false,
+    }),
+  );
+
+  assert.ok(html.includes("Refresh feed"));
+  assert.ok(html.includes("Partially succeeded"));
+  assert.ok(html.includes("5 new · 1 updated · 10 unchanged"));
+  assert.ok(html.includes("1 record could not be validated"));
+  assert.match(html, /aria-label="Refresh GDACS feed only"/);
+  assert.equal(html.includes('disabled=""'), false);
+});
+
+test("provider cards expose a disabled reason while a refresh is unavailable", () => {
+  const html = render(
+    createElement(ui.DataSourceCard, {
+      source: makeDataSource(),
+      now: NOW,
+      refreshProgress: null,
+      onRefresh: () => {},
+      refreshDisabled: true,
+      refreshDisabledReason: "A live refresh is already running.",
+    }),
+  );
+
+  assert.ok(html.includes("No refresh job result for this provider yet."));
+  assert.match(html, /disabled=""/);
+  assert.match(html, /title="A live refresh is already running\."/);
+});
+
+function shellProps(overrides = {}) {
+  return {
+    route: "/sources",
+    connection: "online",
+    lastCheckedAt: null,
+    freshnessLabel: "just now",
+    freshnessDetail: "Newest successful ingestion",
+    searchValue: "",
+    showcase: false,
+    refreshing: false,
+    refreshJob: null,
+    refreshActive: false,
+    refreshCooldownSeconds: 0,
+    navOpen: false,
+    notice: null,
+    onNavigate: () => {},
+    onSearch: () => {},
+    onRefresh: () => {},
+    onOpenNav: () => {},
+    onCloseNav: () => {},
+    onModuleUnavailable: () => {},
+    onDismissNotice: () => {},
+    ...overrides,
+  };
+}
+
+function renderShell(overrides = {}) {
+  return render(
+    createElement(ui.AppShell, shellProps(overrides), createElement("p", null, "Page")),
+  );
+}
+
+test("the header only spins while a job runs and shows provider progress", () => {
+  const idle = renderShell();
+  assert.match(idle, /data-active="false"/);
+  assert.equal(idle.includes('data-active="true"'), false);
+  assert.match(idle, /aria-busy="false"/);
+
+  const running = renderShell({
+    refreshJob: makeJob({
+      status: "running",
+      totals: { ...ZERO_TOTALS, providers_completed: 1 },
+    }),
+    refreshActive: true,
+  });
+  assert.match(running, /data-active="true"/);
+  assert.match(running, /aria-busy="true"/);
+  assert.ok(running.includes("1/3"));
+  assert.match(running, /disabled=""/);
+
+  const cooling = renderShell({ refreshCooldownSeconds: 20 });
+  assert.ok(cooling.includes("20s"));
+  assert.match(cooling, /disabled=""/);
+  assert.match(cooling, /Refresh available in 20s\./);
+});

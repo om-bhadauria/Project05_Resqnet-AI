@@ -1,0 +1,502 @@
+/**
+ * Pure rescue-console helpers.
+ *
+ * These functions are deliberately free of React and browser state so they can
+ * be exercised with Node's built-in test runner. They do not change the
+ * dashboard's authorization or eligibility rules; the backend remains
+ * authoritative.
+ */
+
+import type {
+  DisasterEvent,
+  Incident,
+  LayerDefinition,
+  RescueTask,
+  RiskLevel,
+  Team,
+  VerificationAction,
+  VerificationStatus,
+} from "./types";
+
+export function displayLabel(value: string): string {
+  return value.replaceAll("_", " ");
+}
+
+/**
+ * Only reviewed incidents may become a rescue task. The backend enforces the
+ * same rule; this guard prevents a request that would be rejected anyway.
+ */
+export function isRescueEligible(status: string): boolean {
+  return status === "corroborated" || status === "verified";
+}
+
+export function shortId(value: string): string {
+  return value.length > 12
+    ? value.slice(0, 8) + "…" + value.slice(-4)
+    : value;
+}
+
+export async function readError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as {
+      error?: { message?: string };
+    };
+    if (response.status === 401) {
+      return (
+        (body.error?.message ?? "Authentication is required.") +
+        " Sign in with a seeded verifier or rescue operator account."
+      );
+    }
+    if (response.status === 403) {
+      return (
+        (body.error?.message ?? "Insufficient role permission.") +
+        " This action is not available to the current role."
+      );
+    }
+    return body.error?.message ?? "The local API rejected the request.";
+  } catch {
+    return "The local API rejected the request.";
+  }
+}
+
+export const REVIEW_ROLES = ["verifier", "rescue_operator"];
+
+export const VERIFICATION_TRANSITIONS: Record<
+  VerificationStatus,
+  VerificationAction[]
+> = {
+  unverified: [
+    { status: "under_review", label: "Under Review", tone: "review" },
+  ],
+  under_review: [
+    { status: "corroborated", label: "Corroborate", tone: "corroborate" },
+    { status: "verified", label: "Verify", tone: "verify" },
+    { status: "rejected", label: "Reject", tone: "reject" },
+  ],
+  corroborated: [
+    { status: "verified", label: "Verify", tone: "verify" },
+    { status: "rejected", label: "Reject", tone: "reject" },
+  ],
+  verified: [],
+  rejected: [],
+};
+
+const RISK_RANK: Record<RiskLevel, number> = {
+  high: 0,
+  elevated: 1,
+  lower: 2,
+  unknown: 3,
+};
+
+const OBSERVED_RANK: Record<string, number> = {
+  active: 0,
+  triaged: 1,
+  reported: 2,
+  resolved: 3,
+};
+
+const VERIFICATION_RANK: Record<string, number> = {
+  verified: 0,
+  corroborated: 1,
+  under_review: 2,
+  unverified: 3,
+  rejected: 4,
+};
+
+export function riskRank(risk: RiskLevel): number {
+  return RISK_RANK[risk] ?? 3;
+}
+
+/**
+ * Client-side triage ordering for the command-center list. Higher is more
+ * urgent. This is a deterministic ordering aid, not a validated prediction,
+ * severity model, or safety statement.
+ */
+export function priorityScore(incident: Incident): number {
+  const risk = { high: 40, elevated: 26, lower: 10, unknown: 5 }[
+    incident.estimated_risk
+  ] ?? 5;
+  const observed = { active: 30, triaged: 18, reported: 10, resolved: 0 }[
+    incident.observed_status
+  ] ?? 0;
+  const verification = {
+    verified: 18,
+    corroborated: 12,
+    under_review: 6,
+    unverified: 3,
+    rejected: 0,
+  }[incident.verification_status] ?? 0;
+  return risk + observed + verification;
+}
+
+export function prioritizeIncidents(incidents: Incident[]): Incident[] {
+  return [...incidents].sort((a, b) => {
+    const score = priorityScore(b) - priorityScore(a);
+    if (score !== 0) return score;
+    return Date.parse(b.observed_at) - Date.parse(a.observed_at);
+  });
+}
+
+export interface KpiCard {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+  source: string;
+  tone: "critical" | "warning" | "ok" | "neutral" | "unavailable";
+  available: boolean;
+}
+
+export interface KpiInput {
+  incidents: Incident[];
+  teams: Team[];
+  tasks: RescueTask[];
+  teamsLoaded: boolean;
+  tasksLoaded: boolean;
+}
+
+/**
+ * Every value is either derived from a loaded API response or explicitly
+ * marked unavailable. Hospitals and shelters have no endpoint or dataset in
+ * this build, so they are never shown as zero (which would imply "none").
+ */
+export function buildKpis(input: KpiInput): KpiCard[] {
+  const active = input.incidents.filter(
+    (incident) =>
+      incident.observed_status === "active" &&
+      incident.verification_status !== "rejected",
+  ).length;
+  const highRisk = input.incidents.filter(
+    (incident) =>
+      incident.estimated_risk === "high" &&
+      incident.verification_status !== "rejected",
+  ).length;
+  const availableTeams = input.teams.filter(
+    (team) => team.availability === "available",
+  ).length;
+  const activeTasks = input.tasks.filter(
+    (task) =>
+      task.assigned_team_id !== null &&
+      (task.status === "assigned" || task.status === "in_progress"),
+  ).length;
+  const demoRecords = input.incidents.filter((incident) => incident.is_demo).length;
+
+  const cards: KpiCard[] = [
+    {
+      id: "active-incidents",
+      label: "Active incidents",
+      value: String(active),
+      detail: active === 0 ? "No active records in this organization" : "Observed status active",
+      source: "Authenticated review queue",
+      tone: active > 0 ? "critical" : "neutral",
+      available: true,
+    },
+    {
+      id: "high-risk",
+      label: "High-risk incidents",
+      value: String(highRisk),
+      detail: highRisk === 0 ? "No high estimated-risk records" : "Estimated risk: high",
+      source: "Authenticated review queue",
+      tone: highRisk > 0 ? "warning" : "neutral",
+      available: true,
+    },
+    {
+      id: "available-teams",
+      label: "Available rescue teams",
+      value: input.teamsLoaded ? String(availableTeams) : "—",
+      detail: input.teamsLoaded
+        ? "Availability in the organization roster"
+        : "Rescue operator roster not loaded",
+      source: "GET /rescue-teams",
+      tone: availableTeams > 0 ? "ok" : "neutral",
+      available: input.teamsLoaded,
+    },
+    {
+      id: "assigned-tasks",
+      label: "Assigned rescue tasks",
+      value: input.tasksLoaded ? String(activeTasks) : "—",
+      detail: input.tasksLoaded
+        ? "Assigned or in-progress coordination tasks"
+        : "Task records not loaded",
+      source: "GET /rescue-tasks",
+      tone: activeTasks > 0 ? "ok" : "neutral",
+      available: input.tasksLoaded,
+    },
+    {
+      id: "hospitals",
+      label: "Nearby hospitals",
+      value: "—",
+      detail: "No facility endpoint, capacity feed, or hospital dataset",
+      source: "Not in current contract",
+      tone: "unavailable",
+      available: false,
+    },
+    {
+      id: "shelters",
+      label: "Available safe shelters",
+      value: "—",
+      detail: "No shelter registry or safe-zone dataset",
+      source: "Not in current contract",
+      tone: "unavailable",
+      available: false,
+    },
+  ];
+
+  return cards.map((card) => ({
+    ...card,
+    detail:
+      input.incidents.length > 0 && card.id === "active-incidents"
+        ? card.detail + " · " + demoRecords + " demo fixture(s)"
+        : card.detail,
+  }));
+}
+
+export function activeTaskForIncident(
+  tasks: RescueTask[],
+  incidentId: string,
+): RescueTask | null {
+  return (
+    tasks.find(
+      (task) =>
+        task.incident_id === incidentId &&
+        !["completed", "cancelled"].includes(task.status),
+    ) ?? null
+  );
+}
+
+export function teamName(teams: Team[], teamId: string | null): string {
+  if (!teamId) return "Unassigned";
+  return teams.find((team) => team.id === teamId)?.name ?? shortId(teamId);
+}
+
+export interface Coordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export function incidentCoordinates(incident: Incident): Coordinates | null {
+  const { latitude, longitude } = incident.location;
+  if (latitude === null || longitude === null) return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude };
+}
+
+export function eventCoordinates(event: DisasterEvent): Coordinates | null {
+  const { latitude, longitude } = event.location;
+  if (latitude !== null && longitude !== null) {
+    if (
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180
+    ) {
+      return { latitude, longitude };
+    }
+  }
+  const geometry = event.geometry as
+    | { type?: string; coordinates?: unknown }
+    | null;
+  if (
+    geometry?.type === "Point" &&
+    Array.isArray(geometry.coordinates) &&
+    geometry.coordinates.length >= 2
+  ) {
+    const [lon, lat] = geometry.coordinates;
+    if (
+      typeof lon === "number" &&
+      typeof lat === "number" &&
+      Number.isFinite(lon) &&
+      Number.isFinite(lat) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lon) <= 180
+    ) {
+      return { latitude: lat, longitude: lon };
+    }
+  }
+  return null;
+}
+
+/** World pixel coordinates for Web Mercator at integer zoom (256 px tiles). */
+export function projectMercator(
+  latitude: number,
+  longitude: number,
+  zoom: number,
+): { x: number; y: number } {
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, latitude));
+  const size = 256 * 2 ** zoom;
+  const x = ((longitude + 180) / 360) * size;
+  const sin = Math.sin((clampedLat * Math.PI) / 180);
+  const y =
+    (0.5 -
+      Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) *
+    size;
+  return { x, y };
+}
+
+export function unprojectMercator(
+  x: number,
+  y: number,
+  zoom: number,
+): Coordinates {
+  const size = 256 * 2 ** zoom;
+  const longitude = (x / size) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / size;
+  const latitude = (180 / Math.PI) * Math.atan(Math.sinh(n));
+  return { latitude, longitude };
+}
+
+export function lonToTileX(longitude: number, zoom: number): number {
+  return ((longitude + 180) / 360) * 2 ** zoom;
+}
+
+export function latToTileY(latitude: number, zoom: number): number {
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, latitude));
+  const rad = (clamped * Math.PI) / 180;
+  return (
+    ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) *
+    2 ** zoom
+  );
+}
+
+export function tileXToLon(tileX: number, zoom: number): number {
+  return (tileX / 2 ** zoom) * 360 - 180;
+}
+
+export function tileYToLat(tileY: number, zoom: number): number {
+  const n = Math.PI - (2 * Math.PI * tileY) / 2 ** zoom;
+  return (180 / Math.PI) * Math.atan(Math.sinh(n));
+}
+
+export interface Bounds {
+  minLat: number;
+  minLon: number;
+  maxLat: number;
+  maxLon: number;
+}
+
+export function boundsOf(points: Coordinates[]): Bounds | null {
+  if (points.length === 0) return null;
+  let minLat = 90;
+  let minLon = 180;
+  let maxLat = -90;
+  let maxLon = -180;
+  for (const point of points) {
+    minLat = Math.min(minLat, point.latitude);
+    maxLat = Math.max(maxLat, point.latitude);
+    minLon = Math.min(minLon, point.longitude);
+    maxLon = Math.max(maxLon, point.longitude);
+  }
+  return { minLat, minLon, maxLat, maxLon };
+}
+
+/**
+ * Choose a center and integer zoom that fits the bounds in a viewport. A
+ * single point gets a street-level default rather than an infinite zoom.
+ */
+export function fitView(
+  bounds: Bounds | null,
+  width: number,
+  height: number,
+  padding = 56,
+): { latitude: number; longitude: number; zoom: number } {
+  if (!bounds) {
+    return { latitude: 12.9716, longitude: 77.5946, zoom: 11 };
+  }
+  const center = {
+    latitude: (bounds.minLat + bounds.maxLat) / 2,
+    longitude: (bounds.minLon + bounds.maxLon) / 2,
+  };
+  const usableWidth = Math.max(80, width - padding * 2);
+  const usableHeight = Math.max(80, height - padding * 2);
+  const lonSpan = Math.max(0.002, bounds.maxLon - bounds.minLon);
+  const latSpan = Math.max(0.002, bounds.maxLat - bounds.minLat);
+  const zoomLon = Math.log2((360 * usableWidth) / (lonSpan * 256));
+  const zoomLat = Math.log2(
+    (360 * usableHeight * Math.cos((center.latitude * Math.PI) / 180)) /
+      (latSpan * 256),
+  );
+  const zoom = Math.max(
+    2,
+    Math.min(17, Math.floor(Math.min(zoomLon, zoomLat))),
+  );
+  return { ...center, zoom };
+}
+
+/** Bounding box for the visible map, used to request official events. */
+export function viewportBBox(
+  latitude: number,
+  longitude: number,
+  zoom: number,
+  width: number,
+  height: number,
+): [number, number, number, number] {
+  const center = projectMercator(latitude, longitude, zoom);
+  const northWest = unprojectMercator(
+    center.x - width / 2,
+    center.y - height / 2,
+    zoom,
+  );
+  const southEast = unprojectMercator(
+    center.x + width / 2,
+    center.y + height / 2,
+    zoom,
+  );
+  return [
+    Math.max(-180, northWest.longitude),
+    Math.max(-85.05112878, southEast.latitude),
+    Math.min(180, southEast.longitude),
+    Math.min(85.05112878, northWest.latitude),
+  ];
+}
+
+export const MAP_LAYERS: LayerDefinition[] = [
+  {
+    id: "incidents",
+    label: "Organization incidents",
+    available: true,
+    note: "Authenticated review-queue records with stored WGS84 coordinates.",
+  },
+  {
+    id: "events",
+    label: "Official disaster events",
+    available: true,
+    note: "All provider-attributed public events loaded across the event API, not limited to the current map view. Not citizen reports.",
+  },
+  {
+    id: "teams",
+    label: "Rescue team locations",
+    available: false,
+    note: "The rescue-team contract has name, capability and availability, but no location or live tracking field.",
+  },
+  {
+    id: "hospitals",
+    label: "Emergency hospitals",
+    available: false,
+    note: "No hospital/facility endpoint, capacity feed or coordinates exist in this build.",
+  },
+  {
+    id: "shelters",
+    label: "Relief shelters",
+    available: false,
+    note: "No shelter registry or status feed exists in this build.",
+  },
+  {
+    id: "safe-zones",
+    label: "Safe zones",
+    available: false,
+    note: "No verified safe-zone geometry exists. An area is never labelled safe from missing data.",
+  },
+  {
+    id: "routes",
+    label: "Evacuation routes",
+    available: false,
+    note: "No routing engine or verified road-condition feed is connected. No route is labelled safe.",
+  },
+  {
+    id: "blocked-roads",
+    label: "Blocked roads",
+    available: false,
+    note: "No verified road-closure source is connected.",
+  },
+];
