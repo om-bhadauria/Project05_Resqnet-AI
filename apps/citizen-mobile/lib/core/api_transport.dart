@@ -38,6 +38,15 @@ abstract class ApiTransport {
     required Duration timeout,
   });
 
+  Future<ApiResponse> putJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Object body,
+    required Duration timeout,
+  }) {
+    throw UnimplementedError("putJson is not implemented on this transport.");
+  }
+
   /// Sends a raw binary body. Evidence uploads use this instead of multipart so
   /// the server validates the bytes directly and no parser dependency is
   /// required on either side.
@@ -86,6 +95,22 @@ class HttpClientTransport implements ApiTransport {
   }) {
     return _sendJson(
       method: "POST",
+      uri: uri,
+      headers: headers,
+      body: body,
+      timeout: timeout,
+    );
+  }
+
+  @override
+  Future<ApiResponse> putJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Object body,
+    required Duration timeout,
+  }) {
+    return _sendJson(
+      method: "PUT",
       uri: uri,
       headers: headers,
       body: body,

@@ -47,11 +47,7 @@ import {
 } from "../lib/viewModel";
 import { describeConnection } from "../lib/showcase";
 import ConnectionPanel from "../components/ConnectionPanel";
-import GeospatialMap, {
-  type AoiCommand,
-  type DrawingMode,
-  type GeospatialViewport,
-} from "../components/GeospatialMap";
+import { SharedMap, type AoiCommand, type DrawingMode, type GeospatialViewport } from "@resqnet/web-geospatial";
 import Icon from "../components/Icon";
 import MapDetailPanel from "../components/MapDetailPanel";
 import MapLayers from "../components/MapLayers";
@@ -899,7 +895,7 @@ export default function GeospatialPage({
             </div>
           ) : (
             <>
-              <GeospatialMap
+              <SharedMap
                 basemap={basemap}
                 markers={markers}
                 selectedId={selectedId}
@@ -909,7 +905,17 @@ export default function GeospatialPage({
                 resetToken={resetToken}
                 aoi={aoi}
                 aoiCommand={aoiCommand}
+                projection="mercator"
+                markerMinZoom={0}
+                showBuiltinControls={true}
+                incidents={[]}
+                selectedIncidentId={null}
+                riskZones={[]}
                 onSelect={handleMapSelect}
+                onSelectIncident={() => {}}
+                onLocationPick={() => {}}
+                onReady={() => {}}
+                onFailure={() => {}}
                 onViewport={handleViewport}
                 onCursor={handleCursor}
                 onAoiChange={handleAoiChange}

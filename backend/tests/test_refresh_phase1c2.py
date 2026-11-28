@@ -34,7 +34,7 @@ from app.ingestion.refresh import (
 from app.ingestion.service import IngestionService
 from app.main import create_app
 from app.sources.schemas import SourceErrorCategory
-from tests.conftest import settings_for
+from tests.conftest import DEMO_PASSWORD, settings_for
 from tests.phase1b_support import (
     FakeHttpClient,
     eonet_document,
@@ -58,6 +58,9 @@ class Clock:
         self.value = value
 
     def __call__(self) -> datetime:
+        return self.value
+
+    def now(self, session) -> datetime:
         return self.value
 
     def advance(self, seconds: int) -> None:
@@ -141,6 +144,7 @@ def _service(
         provider_ids=("gdacs", "eonet", "usgs"),
         cooldown_seconds=cooldown,
         now_factory=clock,
+        lease_clock=clock,
         executor=executor,
     )
     return service, executor, clock
@@ -368,10 +372,12 @@ def test_cooldown_blocks_new_jobs_until_it_elapses(database) -> None:
 
 
 def test_recovery_marks_orphaned_jobs_interrupted(database) -> None:
-    service, executor, _ = _service(database, _responses(gdacs=gdacs_rss([])), cooldown=0)
+    service, executor, clock = _service(database, _responses(gdacs=gdacs_rss([])), cooldown=0)
     queued = service.start(["gdacs", "usgs"])
     assert executor.pending == 1
 
+    assert service.recover_interrupted() == 0
+    clock.advance(181)
     assert service.recover_interrupted() == 1
     job = service.get(queued["id"])
 
@@ -407,6 +413,15 @@ def test_unknown_job_id_is_not_found(database) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _operator_headers(client: TestClient) -> dict[str, str]:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "operator@demo.resqnet.local", "password": DEMO_PASSWORD},
+    )
+    assert response.status_code == 200
+    return {"Authorization": "Bearer " + response.json()["data"]["access_token"]}
+
+
 def _api_client(
     tmp_path: Path,
     responses: dict[str, HttpResponse | Exception],
@@ -438,7 +453,12 @@ def test_api_returns_202_then_reports_progress_and_result(tmp_path: Path) -> Non
         _responses(gdacs=gdacs_rss([gdacs_item()])),
     )
     with client:
-        response = client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]})
+        headers = _operator_headers(client)
+        response = client.post(
+            "/api/v1/ingestion/refresh",
+            json={"providers": ["gdacs"]},
+            headers=headers,
+        )
         assert response.status_code == 202
         body = response.json()
         job_id = body["data"]["id"]
@@ -446,23 +466,29 @@ def test_api_returns_202_then_reports_progress_and_result(tmp_path: Path) -> Non
         assert body["data"]["requested_providers"] == ["gdacs"]
         assert body["meta"]["request_id"]
 
-        queued = client.get(f"/api/v1/ingestion/refresh/{job_id}")
+        queued = client.get(f"/api/v1/ingestion/refresh/{job_id}", headers=headers)
         assert queued.status_code == 200
         assert queued.json()["data"]["status"] == "queued"
 
         executor.run_next()
 
-        finished = client.get(f"/api/v1/ingestion/refresh/{job_id}").json()["data"]
+        finished = client.get(
+            f"/api/v1/ingestion/refresh/{job_id}",
+            headers=headers,
+        ).json()["data"]
         assert finished["status"] == "succeeded"
         assert finished["totals"]["inserted"] == 1
         assert finished["providers"][0]["provider_id"] == "gdacs"
 
-        status = client.get("/api/v1/ingestion/refresh/status").json()["data"]
+        status = client.get(
+            "/api/v1/ingestion/refresh/status",
+            headers=headers,
+        ).json()["data"]
         assert status["active_job"] is None
         assert status["latest_job"]["id"] == job_id
         assert status["allowed_providers"] == ["gdacs", "eonet", "usgs"]
 
-        history = client.get("/api/v1/ingestion/refresh").json()
+        history = client.get("/api/v1/ingestion/refresh", headers=headers).json()
         assert history["meta"]["total"] == 1
         assert history["data"][0]["id"] == job_id
 
@@ -477,7 +503,8 @@ def test_api_empty_body_refreshes_all_and_rejects_arbitrary_input(tmp_path: Path
         ),
     )
     with client:
-        started = client.post("/api/v1/ingestion/refresh")
+        headers = _operator_headers(client)
+        started = client.post("/api/v1/ingestion/refresh", headers=headers)
         assert started.status_code == 202
         assert started.json()["data"]["requested_providers"] == [
             "gdacs",
@@ -488,6 +515,7 @@ def test_api_empty_body_refreshes_all_and_rejects_arbitrary_input(tmp_path: Path
         bad_provider = client.post(
             "/api/v1/ingestion/refresh",
             json={"providers": ["https://attacker.test/feed"]},
+            headers=headers,
         )
         assert bad_provider.status_code == 422
         assert "not registered" in bad_provider.json()["error"]["message"]
@@ -495,12 +523,14 @@ def test_api_empty_body_refreshes_all_and_rejects_arbitrary_input(tmp_path: Path
         arbitrary_field = client.post(
             "/api/v1/ingestion/refresh",
             json={"url": "https://attacker.test/feed"},
+            headers=headers,
         )
         assert arbitrary_field.status_code == 422
 
         duplicate = client.post(
             "/api/v1/ingestion/refresh",
             json={"providers": ["usgs", "usgs"]},
+            headers=headers,
         )
         assert duplicate.status_code == 422
 
@@ -512,12 +542,18 @@ def test_api_conflict_cooldown_and_not_found_errors(tmp_path: Path) -> None:
         cooldown=60,
     )
     with client:
-        first = client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]})
+        headers = _operator_headers(client)
+        first = client.post(
+            "/api/v1/ingestion/refresh",
+            json={"providers": ["gdacs"]},
+            headers=headers,
+        )
         assert first.status_code == 202
 
         conflict = client.post(
             "/api/v1/ingestion/refresh",
             json={"providers": ["gdacs"]},
+            headers=headers,
         )
         assert conflict.status_code == 409
         assert conflict.json()["error"]["code"] == "refresh_in_progress"
@@ -528,13 +564,15 @@ def test_api_conflict_cooldown_and_not_found_errors(tmp_path: Path) -> None:
         cooling = client.post(
             "/api/v1/ingestion/refresh",
             json={"providers": ["gdacs"]},
+            headers=headers,
         )
         assert cooling.status_code == 429
         assert cooling.json()["error"]["code"] == "refresh_cooldown"
         assert cooling.headers["Retry-After"] == "60"
 
         missing = client.get(
-            "/api/v1/ingestion/refresh/00000000-0000-0000-0000-000000000000"
+            "/api/v1/ingestion/refresh/00000000-0000-0000-0000-000000000000",
+            headers=headers,
         )
         assert missing.status_code == 404
         assert missing.json()["error"]["code"] == "not_found"
@@ -547,8 +585,12 @@ def test_api_rate_limits_refresh_triggers(tmp_path: Path) -> None:
         rate_limit=1,
     )
     with client:
-        assert client.post("/api/v1/ingestion/refresh").status_code == 202
-        limited = client.post("/api/v1/ingestion/refresh")
+        headers = _operator_headers(client)
+        assert (
+            client.post("/api/v1/ingestion/refresh", headers=headers).status_code
+            == 202
+        )
+        limited = client.post("/api/v1/ingestion/refresh", headers=headers)
         assert limited.status_code == 429
         assert limited.json()["error"]["code"] == "rate_limited"
         assert int(limited.headers["Retry-After"]) >= 1
@@ -560,12 +602,19 @@ def test_api_response_contains_no_feed_urls_or_secrets(tmp_path: Path) -> None:
         _responses(usgs=usgs_collection([usgs_feature()])),
     )
     with client:
+        headers = _operator_headers(client)
         job_id = client.post(
             "/api/v1/ingestion/refresh",
             json={"providers": ["usgs"]},
+            headers=headers,
         ).json()["data"]["id"]
         executor.run_next()
-        text = json.dumps(client.get(f"/api/v1/ingestion/refresh/{job_id}").json())
+        text = json.dumps(
+            client.get(
+                f"/api/v1/ingestion/refresh/{job_id}",
+                headers=headers,
+            ).json()
+        )
         assert "provider.test" not in text
         assert "http://" not in text
         assert "https://" not in text
@@ -573,15 +622,23 @@ def test_api_response_contains_no_feed_urls_or_secrets(tmp_path: Path) -> None:
 
 
 def test_api_missing_table_boots_and_returns_503(tmp_path: Path) -> None:
-    settings = replace(
-        settings_for(tmp_path / "unmigrated-api.db"),
-        seed_demo_data=False,
-    )
+    settings = settings_for(tmp_path / "unmigrated-api.db")
     app = create_app(settings)
+    # Auth and the rest of the schema exist; only refresh job storage is absent.
+    Base.metadata.create_all(
+        app.state.database.engine,
+        tables=[
+            table
+            for name, table in Base.metadata.tables.items()
+            if name != "refresh_jobs"
+        ],
+    )
     app.state.refresh_service.close()
-    # Deliberately do not create the schema: the app must still boot.
     with TestClient(app) as client:
-        response = client.post("/api/v1/ingestion/refresh")
+        response = client.post(
+            "/api/v1/ingestion/refresh",
+            headers=_operator_headers(client),
+        )
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "refresh_unavailable"
         assert client.get("/api/v1/health").status_code == 200

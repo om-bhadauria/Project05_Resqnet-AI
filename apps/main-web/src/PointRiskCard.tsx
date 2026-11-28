@@ -219,6 +219,16 @@ export default function PointRiskCard({
                 {assessment.inputs?.demo_inputs ? "Yes" : "No"}
               </strong>
             </div>
+            <div>
+              <span>Satellite observation</span>
+              <strong>
+                {assessment.inputs?.satellite_status === "available"
+                  ? assessment.inputs.satellite_flood_detected
+                    ? `Inundation detected (${assessment.inputs.satellite_sensor ?? "Copernicus"})`
+                    : "No water extent detected"
+                  : "Unavailable"}
+              </strong>
+            </div>
           </div>
 
           <div className="point-risk-factors">

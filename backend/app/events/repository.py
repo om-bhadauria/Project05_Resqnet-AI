@@ -4,12 +4,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.freshness import EVENT_STALE_AFTER_MINUTES, freshness_from_timestamps
 from app.core.geo import parse_bbox
 from app.core.models import DataSourceModel, DisasterEventModel, EventSourceRecordModel
+from app.core.spatial import build_bounding_box_filter, is_postgis_available
 from app.core.timeutil import ensure_utc, require_timezone
 from app.events.dedupe import find_duplicate_candidates
 from app.events.schemas import (
@@ -302,6 +303,9 @@ def list_events(
     *,
     hazard: str | None = None,
     bbox: str | None = None,
+    provider_id: str | None = None,
+    country: str | None = None,
+    severity: str | None = None,
     occurred_from: datetime | None = None,
     occurred_to: datetime | None = None,
     verification_status: str | None = None,
@@ -329,15 +333,40 @@ def list_events(
         except ValueError as exc:
             raise InvalidEventQueryError(str(exc)) from exc
         min_longitude, min_latitude, max_longitude, max_latitude = bounds  # type: ignore[misc]
-        filters.extend(
-            [
-                DisasterEventModel.latitude.is_not(None),
-                DisasterEventModel.longitude.is_not(None),
-                DisasterEventModel.longitude >= min_longitude,
-                DisasterEventModel.longitude <= max_longitude,
-                DisasterEventModel.latitude >= min_latitude,
-                DisasterEventModel.latitude <= max_latitude,
-            ]
+        use_postgis = is_postgis_available(session)
+        filters.append(
+            build_bounding_box_filter(
+                min_longitude,
+                min_latitude,
+                max_longitude,
+                max_latitude,
+                lat_col=DisasterEventModel.latitude,
+                lon_col=DisasterEventModel.longitude,
+                use_postgis=use_postgis,
+            )
+        )
+
+    if provider_id is not None:
+        filters.append(
+            DisasterEventModel.id.in_(
+                select(EventSourceRecordModel.event_id).where(
+                    EventSourceRecordModel.source_id == provider_id
+                )
+            )
+        )
+
+    if country is not None and country.strip():
+        filters.append(
+            DisasterEventModel.location_label.ilike(f"%{country.strip()}%")
+        )
+
+    if severity is not None and severity.strip():
+        filters.append(
+            DisasterEventModel.id.in_(
+                select(EventSourceRecordModel.event_id).where(
+                    EventSourceRecordModel.source_severity.ilike(severity.strip())
+                )
+            )
         )
 
     if occurred_from is not None:

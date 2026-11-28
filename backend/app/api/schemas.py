@@ -41,3 +41,20 @@ class HealthEnvelope(BaseModel):
     data: HealthData
     meta: ResponseMeta
 
+
+class ReadinessChecks(BaseModel):
+    database: str
+    storage: str
+
+
+class ReadinessData(BaseModel):
+    status: str
+    service: str
+    checks: ReadinessChecks
+
+
+class ReadinessEnvelope(BaseModel):
+    data: ReadinessData
+    meta: ResponseMeta
+
+

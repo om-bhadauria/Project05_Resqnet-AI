@@ -204,6 +204,11 @@ class RefreshJobModel(Base):
     ``active_key`` is ``'global'`` while a job is queued or running and
     ``NULL`` afterwards. A unique constraint on the column gives database-level
     single-flight: only one row can hold the active key, across processes.
+
+    ``owner_*`` and ``scheduler_epoch`` record the fences that created the row.
+    They are ``NULL`` only for rows created before migration ``20261106_0008``;
+    a stored epoch is descriptive and is enforced by the write predicate, not
+    by a constraint.
     """
 
     __tablename__ = "refresh_jobs"
@@ -211,11 +216,20 @@ class RefreshJobModel(Base):
         UniqueConstraint("active_key", name="uq_refresh_jobs_active_key"),
         Index("ix_refresh_jobs_requested_at", "requested_at"),
         Index("ix_refresh_jobs_status", "status"),
+        Index(
+            "ix_refresh_jobs_trigger_requested_at",
+            "trigger",
+            "requested_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     status: Mapped[str] = mapped_column(String(20), default="queued")
     trigger: Mapped[str] = mapped_column(String(20), default="manual")
+    owner_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    owner_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    owner_epoch: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scheduler_epoch: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requested_providers: Mapped[list[str]] = mapped_column(JSON, default=list)
     providers: Mapped[list[dict]] = mapped_column(JSON, default=list)
     totals: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -231,6 +245,26 @@ class RefreshJobModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class SchedulerLeaseModel(Base):
+    """One advisory lease row.
+
+    ``scheduler`` names the leadership lease and ``instance:<id>`` names an
+    instance's liveness lease. ``version`` is the fencing epoch: it changes
+    only when ownership changes (first acquisition, a takeover of an expired
+    row, or a self re-acquisition), never on a same-owner renewal. All lease
+    times are decided from the database clock.
+    """
+
+    __tablename__ = "scheduler_leases"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64))
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class SatelliteAoiModel(Base):
@@ -311,6 +345,7 @@ class SatelliteProductModel(Base):
     online: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     cloud_cover_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     provider_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    asset_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
     # Storage metadata. ``size_bytes`` above is the catalog-declared size;
     # ``storage_size_bytes`` is the verified on-disk size.
     storage_status: Mapped[str] = mapped_column(String(20), default="not_stored")
@@ -542,4 +577,84 @@ class EventSourceRecordModel(Base):
     # and depth). Never an unrestricted raw payload and never a RESQNET score.
     source_attributes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AlertModel(Base):
+    """Geographically targeted emergency or hazard alert."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        Index("ix_alerts_organization_status", "organization_id", "status"),
+        Index("ix_alerts_severity_created", "severity", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    created_by_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    approved_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    supporting_incident_id: Mapped[str | None] = mapped_column(ForeignKey("incidents.id"), nullable=True)
+    title: Mapped[str] = mapped_column(String(250))
+    message: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(String(40), default="warning")  # info, warning, critical, extreme
+    status: Mapped[str] = mapped_column(String(40), default="draft")  # draft, pending_approval, approved, queued, sent, cancelled
+    target_area_type: Mapped[str] = mapped_column(String(40), default="radius")  # radius, polygon, citywide
+    center_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    center_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    radius_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_zone: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    channels: Mapped[list[str]] = mapped_column(JSON, default=list)  # ["sms", "push"]
+    is_simulation: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AlertDeliveryAttemptModel(Base):
+    """Individual recipient delivery attempt for an alert."""
+
+    __tablename__ = "alert_delivery_attempts"
+    __table_args__ = (
+        UniqueConstraint("alert_id", "recipient_user_id", "channel", name="uq_alert_delivery_recipient_channel"),
+        Index("ix_alert_delivery_alert_status", "alert_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    alert_id: Mapped[str] = mapped_column(ForeignKey("alerts.id"), index=True)
+    recipient_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    recipient_contact: Mapped[str] = mapped_column(String(120))  # Masked phone or device token identifier
+    channel: Mapped[str] = mapped_column(String(20))  # sms, push
+    status: Mapped[str] = mapped_column(String(40), default="pending")  # pending, delivered, failed, skipped_simulation, opted_out
+    provider: Mapped[str] = mapped_column(String(40), default="mock")  # mock, twilio, fcm
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    dispatched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CitizenNotificationPreferenceModel(Base):
+    """Citizen emergency notification preferences and consent."""
+
+    __tablename__ = "citizen_notification_preferences"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_citizen_pref_user"),
+        Index("ix_citizen_pref_org", "organization_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"))
+    sms_consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    push_consent: Mapped[bool] = mapped_column(Boolean, default=True)
+    phone_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    fcm_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    home_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    home_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    monitoring_radius_km: Mapped[float] = mapped_column(Float, default=10.0)
+    preferred_language: Mapped[str] = mapped_column(String(10), default="en")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

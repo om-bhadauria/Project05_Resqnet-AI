@@ -63,6 +63,29 @@ ATTRIBUTION = (
 DOCUMENTATION_URL = "https://gdacs.org/feed_reference.aspx"
 FEED_URL = "https://www.gdacs.org/xml/rss_24h.xml"
 
+_PARSE_DETAIL_PREFIX = "GDACS RSS document could not be parsed"
+_PARSE_DETAIL_LIMIT = 200
+_UNSAFE_REASON_CHAR = re.compile(r"[^A-Za-z0-9 ():,.-]")
+_WHITESPACE_RUN = re.compile(r"\s+")
+
+
+def _parse_failure_detail(exc: ET.ParseError) -> str:
+    """Describe a document-level parse failure without echoing the document.
+
+    Expat messages contain a reason and a line/column position. The character
+    filter is defence in depth: should a future message include a
+    provider-controlled encoding or entity name, markup, URLs, and separators
+    outside the parser vocabulary are dropped before the detail is stored.
+    """
+
+    reason = _WHITESPACE_RUN.sub(
+        " ", _UNSAFE_REASON_CHAR.sub(" ", str(exc))
+    ).strip()
+    if not reason:
+        return _PARSE_DETAIL_PREFIX
+    budget = _PARSE_DETAIL_LIMIT - len(_PARSE_DETAIL_PREFIX) - 2
+    return f"{_PARSE_DETAIL_PREFIX}: {reason[:budget].rstrip()}"
+
 
 def _text(item: ET.Element, path: str) -> str | None:
     value = item.findtext(path, namespaces=NS)
@@ -168,7 +191,7 @@ class GdacsAdapter(ProviderAdapter):
         except ET.ParseError as exc:
             raise ProviderParseError(
                 SourceErrorCategory.invalid_response,
-                "GDACS RSS document could not be parsed",
+                _parse_failure_detail(exc),
             ) from exc
 
         channel = root.find("channel")

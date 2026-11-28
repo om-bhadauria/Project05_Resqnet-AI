@@ -41,6 +41,10 @@ function shellProps(overrides = {}) {
     refreshJob: null,
     refreshActive: false,
     refreshCooldownSeconds: 0,
+    operatorSignedIn: true,
+    operatorEmail: "operator@example.test",
+    operatorHref: "/operator?returnTo=%2Fmap",
+    operatorActive: false,
     navOpen: false,
     notice: null,
     onNavigate: noop,
@@ -80,9 +84,9 @@ test("the shell renders every module while only implemented pages are navigable"
     assert.ok(html.includes(esc(item.label)), `missing module ${item.label}`);
   }
 
-  assert.equal(count(html, /data-disabled="true"/g), 8);
-  assert.equal(count(html, /class="rq-nav-state">Planned</g), 8);
-  assert.equal(count(html, /aria-disabled="true"/g), 8);
+  assert.equal(count(html, /data-disabled="true"/g), 7);
+  assert.equal(count(html, /class="rq-nav-state">Planned</g), 7);
+  assert.equal(count(html, /aria-disabled="true"/g), 7);
   assert.equal(count(html, /aria-current="page"/g), 1);
   assert.match(
     html,
@@ -95,7 +99,7 @@ test("disabled modules are buttons, never links, and carry no route", () => {
   const disabledButtons = [
     ...html.matchAll(/<button[^>]*data-disabled="true"[^>]*>/g),
   ];
-  assert.equal(disabledButtons.length, 8);
+  assert.equal(disabledButtons.length, 7);
   for (const [button] of disabledButtons) {
     assert.doesNotMatch(button, /href=/);
     assert.match(button, /type="button"/);
@@ -114,6 +118,18 @@ test("incident management is an enabled navigation link", () => {
   assert.doesNotMatch(
     html,
     /<button[^>]*data-disabled="true"[^>]*>(?:(?!<\/button>).)*Incident Management/s,
+  );
+});
+
+test("satellite intelligence is an enabled navigation link", () => {
+  const html = renderShell();
+  assert.match(
+    html,
+    /<a[^>]*href="#\/satellite"[^>]*title="[^"]*"[^>]*>/,
+  );
+  assert.doesNotMatch(
+    html,
+    /<button[^>]*data-disabled="true"[^>]*>(?:(?!<\/button>).)*Satellite Intelligence/s,
   );
 });
 

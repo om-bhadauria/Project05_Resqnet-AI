@@ -8,11 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "maplibre-gl";
 
-import GeospatialMap, {
-  type AoiCommand,
-  type DrawingMode,
-  type GeospatialMapApi,
-} from "../components/GeospatialMap";
+import { SharedMap, type AoiCommand, type DrawingMode, type GeospatialMapApi } from "@resqnet/web-geospatial";
 import {
   AOI_SCOPE_NOTE,
   BASEMAPS,
@@ -194,7 +190,7 @@ export default function GlobeModule({
     <div className="rq-globe-module">
       <div className="rq-globe-canvas">
         {webgl?.supported ? (
-          <GeospatialMap
+          <SharedMap
             basemap={basemap}
             markers={markers}
             selectedId={selectedEventId}
@@ -213,6 +209,7 @@ export default function GlobeModule({
             showBuiltinControls
             incidents={incidentMarkers}
             selectedIncidentId={selectedIncidentId}
+            riskZones={[]}
             apiRef={apiRef}
             onSelect={(eventId) => onSelectEvent?.(eventId)}
             onSelectIncident={(incidentId) => onSelectIncident?.(incidentId)}

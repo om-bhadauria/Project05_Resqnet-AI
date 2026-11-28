@@ -170,6 +170,8 @@ class CopernicusCatalogProvider:
     adapter performs catalog search only; it has no download method.
     """
 
+    provider_id: str = COPERNICUS_PROVIDER
+
     def __init__(
         self,
         *,
@@ -211,6 +213,11 @@ class CopernicusCatalogProvider:
         end: datetime,
         collections: tuple[str, ...],
         limit: int,
+        cloud_cover_max: float | None = None,
+        tile_id: str | None = None,
+        polarisation: tuple[str, ...] | None = None,
+        orbit_direction: str | None = None,
+        relative_orbit: int | None = None,
     ) -> ProviderSearchResult:
         _validate_search_inputs(bbox, start, end, collections, limit)
         token = self._access_token()
@@ -221,6 +228,20 @@ class CopernicusCatalogProvider:
             "collections": list(collections),
             "limit": limit,
         }
+
+        query: dict[str, dict] = {}
+        if cloud_cover_max is not None:
+            query["eo:cloud_cover"] = {"lte": cloud_cover_max}
+        if tile_id is not None:
+            query["s2:tile_id"] = {"eq": tile_id}
+        if polarisation is not None:
+            query["sar:polarizations"] = {"contains": list(polarisation)}
+        if orbit_direction is not None:
+            query["sat:orbit_state"] = {"eq": orbit_direction.lower()}
+        if relative_orbit is not None:
+            query["sat:relative_orbit"] = {"eq": relative_orbit}
+        if query:
+            payload["query"] = query
         try:
             response = self._client.post(
                 self._catalog_url,

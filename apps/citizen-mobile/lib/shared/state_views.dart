@@ -8,21 +8,32 @@ class SectionCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(16),
     this.onTap,
     this.borderColor,
+    this.accentBorder = false,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
   final Color? borderColor;
+  final bool accentBorder;
 
   @override
   Widget build(BuildContext context) {
     final content = Padding(padding: padding, child: child);
+    final resolvedBorder = borderColor ??
+        (accentBorder ? AppColors.borderHighlight : AppColors.border);
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor ?? AppColors.border),
+        border: Border.all(color: resolvedBorder),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2A000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: onTap == null
@@ -185,32 +196,32 @@ class InlineNotice extends StatelessWidget {
     final (foreground, background, border) = switch (tone) {
       NoticeTone.info => (
         const Color(0xFF9DE8FF),
-        const Color(0x1260D6FF),
-        const Color(0xFF2D5E78),
+        const Color(0x1468C4E2),
+        const Color(0xFF234666),
       ),
       NoticeTone.warning => (
         const Color(0xFFFFD18A),
-        const Color(0x14FFB84D),
-        const Color(0xFF6A4A1C),
+        const Color(0x14E0A24E),
+        const Color(0xFF5A3E14),
       ),
       NoticeTone.danger => (
         const Color(0xFFFFA0A7),
         const Color(0x14FF5B65),
-        const Color(0xFF6B2A31),
+        const Color(0xFF6B222A),
       ),
       NoticeTone.demo => (
         const Color(0xFFFFD18A),
-        const Color(0x1AFFB84D),
-        const Color(0xFF7A5420),
+        const Color(0x1AE0A24E),
+        const Color(0xFF5A3E14),
       ),
     };
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: border),
       ),
       child: Text(

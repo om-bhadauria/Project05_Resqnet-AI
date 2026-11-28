@@ -7,10 +7,13 @@ import "package:resqnet_citizen/core/network_guard.dart";
 import "package:resqnet_citizen/globe/globe_web_host.dart";
 import "package:resqnet_citizen/models/report.dart";
 import "package:resqnet_citizen/services/camera_service.dart";
+import "package:resqnet_citizen/services/alert_repository.dart";
 import "package:resqnet_citizen/services/event_repository.dart";
 import "package:resqnet_citizen/services/incident_evidence_repository.dart";
 import "package:resqnet_citizen/services/incident_repository.dart";
 import "package:resqnet_citizen/services/location_service.dart";
+import "package:resqnet_citizen/services/offline_report_store.dart";
+import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 import "package:resqnet_citizen/services/session_store.dart";
 
@@ -20,9 +23,12 @@ class ResqnetCitizenApp extends StatefulWidget {
     required this.gateway,
     this.apiBaseUrl,
     this.sessionStore,
+    this.offlineReportStore,
+    this.syncService,
     this.eventRepository,
     this.incidentRepository,
     this.evidenceRepository,
+    this.alertRepository,
     this.locationService,
     this.cameraService,
     this.sessionManager,
@@ -33,9 +39,12 @@ class ResqnetCitizenApp extends StatefulWidget {
   final ReportGateway gateway;
   final String? apiBaseUrl;
   final SessionStore? sessionStore;
+  final OfflineReportStore? offlineReportStore;
+  final ReportSyncService? syncService;
   final EventRepository? eventRepository;
   final IncidentReadRepository? incidentRepository;
   final IncidentEvidenceRepository? evidenceRepository;
+  final AlertRepository? alertRepository;
   final LocationService? locationService;
   final CameraService? cameraService;
   final SessionManager? sessionManager;
@@ -52,9 +61,12 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
   late final EventRepository _eventRepository;
   late final IncidentReadRepository _incidentRepository;
   late final IncidentEvidenceRepository _evidenceRepository;
+  late final AlertRepository _alertRepository;
   late final LocationService _locationService;
   late final CameraService _cameraService;
+  late final ReportSyncService _syncService;
   late final bool _ownsSessionManager;
+  late final bool _ownsSyncService;
 
   @override
   void initState() {
@@ -94,6 +106,11 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
         (client == null
             ? const UnavailableIncidentEvidenceRepository()
             : HttpIncidentEvidenceRepository(client));
+    _alertRepository =
+        widget.alertRepository ??
+        (client == null
+            ? (_isDemo ? SimulatedAlertRepository() : const UnavailableAlertRepository())
+            : HttpAlertRepository(client, _sessionManager));
     // Demo mode keeps its no-permission, no-network promises: the capture
     // controls are hidden and these services refuse if called anyway.
     _locationService =
@@ -106,12 +123,30 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
         (_isDemo
             ? const UnavailableCameraService()
             : ImagePickerCameraService());
+
+    _ownsSyncService = widget.syncService == null;
+    _syncService =
+        widget.syncService ??
+        ReportSyncService(
+          store:
+              widget.offlineReportStore ??
+              (_isDemo
+                  ? InMemoryOfflineReportStore()
+                  : SecureOfflineReportStore()),
+          gateway: widget.gateway,
+          sessionManager: _sessionManager,
+          evidenceRepository: _evidenceRepository,
+        );
+    _syncService.initialize();
   }
 
   @override
   void dispose() {
     if (_isDemo) {
       NetworkGuard.exitDemoMode();
+    }
+    if (_ownsSyncService) {
+      _syncService.dispose();
     }
     if (_ownsSessionManager) {
       _sessionManager.dispose();
@@ -126,6 +161,8 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
       eventRepository: _eventRepository,
       incidentRepository: _incidentRepository,
       evidenceRepository: _evidenceRepository,
+      alertRepository: _alertRepository,
+      syncService: _syncService,
       locationService: _locationService,
       cameraService: _cameraService,
       isDemo: _isDemo,

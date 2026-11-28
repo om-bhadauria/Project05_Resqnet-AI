@@ -182,6 +182,13 @@ class DiscoveryRequest(BaseModel):
     end: datetime
     collections: list[SatelliteCollection] = Field(..., min_length=1, max_length=2)
     limit: int = Field(default=25, ge=1, le=100)
+    # Sentinel-2 L2A specific filters (optical)
+    cloud_cover_max: float | None = Field(default=None, ge=0, le=100)
+    tile_id: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z]{3}$")
+    # Sentinel-1 GRD specific filters (SAR)
+    polarisation: list[str] | None = Field(default=None, max_length=4)
+    orbit_direction: str | None = Field(default=None, pattern=r"^(ascending|descending)$")
+    relative_orbit: int | None = Field(default=None, ge=1, le=175)
 
     @field_validator("start", "end")
     @classmethod
@@ -205,6 +212,25 @@ class DiscoveryRequest(BaseModel):
             raise ValueError("start must precede end")
         if (self.end - self.start).total_seconds() > 120 * 24 * 60 * 60:
             raise ValueError("the discovery window must be 120 days or shorter")
+        return self
+
+    @model_validator(mode="after")
+    def validate_collection_specific_filters(self) -> Self:
+        has_sentinel2 = any(c.value == "sentinel-2-l2a" for c in self.collections)
+        has_sentinel1 = any(c.value == "sentinel-1-grd" for c in self.collections)
+
+        if has_sentinel2:
+            if self.polarisation is not None:
+                raise ValueError("polarisation filter is not supported for sentinel-2-l2a")
+            if self.orbit_direction is not None:
+                raise ValueError("orbit_direction filter is not supported for sentinel-2-l2a")
+            if self.relative_orbit is not None:
+                raise ValueError("relative_orbit filter is not supported for sentinel-2-l2a")
+        if has_sentinel1:
+            if self.cloud_cover_max is not None:
+                raise ValueError("cloud_cover_max filter is not supported for sentinel-1-grd")
+            if self.tile_id is not None:
+                raise ValueError("tile_id filter is not supported for sentinel-1-grd")
         return self
 
 
@@ -379,7 +405,7 @@ class ResultResponse(BaseModel):
     status: SatelliteResultStatus
     method_version: str
     algorithm: str
-    parameters: dict[str, str | int | float | bool | None]
+    parameters: dict[str, str | int | float | bool | None | list[str] | list[int] | list[float]]
     baseline_product_id: UUID
     event_product_id: UUID
     computed_at: datetime | None

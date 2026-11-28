@@ -5,8 +5,11 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+import httpx
+
 from app.core.config import Settings
 from app.core.models import UserModel
+from app.satellite.engine import ProcessingEngineImpl
 from app.satellite.jobs import ProcessingEngine, ProcessingEngineError
 from app.satellite.provider import (
     PROVIDER_LIMITATIONS,
@@ -36,6 +39,16 @@ from app.satellite.schemas import (
     ProviderStatusResponse,
     ResultResponse,
 )
+from app.satellite.transport import (
+    CdseDownloadTransport,
+    DownloadTransport,
+    MockDownloadTransport,
+    MpcDownloadTransport,
+)
+from app.storage.service import StorageService
+from app.storage.config import StorageConfig
+from app.satellite.retrieval import SatelliteRetrievalService
+from app.storage.downloads import DownloadManager
 
 
 class SatelliteService:
@@ -59,9 +72,45 @@ class SatelliteService:
         self._repository = SatelliteRepository(session)
         self._settings = settings
         self._provider = provider
-        self._processing_engine = processing_engine
         self._registry = registry
         self._now = now_factory
+
+        # Create download transport if provider supports downloads
+        self._download_transport: DownloadTransport | None = None
+        provider_id = (
+            getattr(provider, "provider_id", None)
+            or (provider if isinstance(provider, str) else None)
+            or settings.satellite_provider
+        )
+        if (
+            provider_id == "copernicus_cdse"
+            and settings.satellite_client_id.strip()
+            and settings.satellite_client_secret.strip()
+        ):
+            self._download_transport = CdseDownloadTransport(
+                client=httpx.Client(timeout=settings.satellite_timeout_seconds),
+                token_url=settings.satellite_token_url,
+                client_id=settings.satellite_client_id,
+                client_secret=settings.satellite_client_secret,
+                odata_url=settings.satellite_cdse_odata_url,
+                timeout_seconds=settings.satellite_cdse_download_timeout_seconds,
+                chunk_size=settings.satellite_cdse_chunk_size,
+                max_retries=settings.satellite_cdse_max_retries,
+            )
+        elif provider_id == "mpc":
+            sas_url = getattr(
+                settings,
+                "satellite_mpc_sas_url",
+                "https://planetarycomputer.microsoft.com/api/sas/v1/token",
+            )
+            self._download_transport = MpcDownloadTransport(
+                client=httpx.Client(timeout=settings.satellite_timeout_seconds),
+                token_url=sas_url,
+                timeout_seconds=settings.satellite_timeout_seconds,
+            )
+
+        # Create processing engine lazily if not provided
+        self._processing_engine: ProcessingEngine | None = processing_engine
 
     @property
     def repository(self) -> SatelliteRepository:
@@ -70,6 +119,29 @@ class SatelliteService:
     @property
     def session(self) -> Session:
         return self._repository.session
+
+    @property
+    def download_transport(self) -> DownloadTransport | None:
+        return self._download_transport
+
+    @property
+    def processing_engine(self) -> ProcessingEngine:
+        if self._processing_engine is None:
+            self._processing_engine = ProcessingEngineImpl(
+                session=self._repository.session,
+                settings=self._settings,
+                storage=StorageService(StorageConfig.from_settings(self._settings)),
+                retrieval=SatelliteRetrievalService(
+                    session=self._repository.session,
+                    settings=self._settings,
+                    storage=StorageService(StorageConfig.from_settings(self._settings)),
+                    downloads=DownloadManager(max_concurrent=self._settings.storage_max_concurrent_downloads),
+                    transport=self._download_transport,
+                ),
+                download_transport=self._download_transport,
+                now_factory=self._now,
+            )
+        return self._processing_engine
 
     def provider_status(self) -> ProviderStatusResponse:
         configuration = satellite_configuration_status(self._settings)
@@ -152,6 +224,11 @@ class SatelliteService:
             end=payload.end,
             collections=tuple(collection.value for collection in payload.collections),
             limit=payload.limit,
+            cloud_cover_max=payload.cloud_cover_max,
+            tile_id=payload.tile_id,
+            polarisation=tuple(payload.polarisation) if payload.polarisation else None,
+            orbit_direction=payload.orbit_direction,
+            relative_orbit=payload.relative_orbit,
         )
         persisted = self._repository.persist_discovery(
             payload.aoi_id,

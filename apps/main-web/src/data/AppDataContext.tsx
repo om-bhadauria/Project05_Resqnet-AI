@@ -18,6 +18,11 @@ import {
 } from "../lib/api";
 import { RefreshController } from "../lib/refresh";
 import {
+  OPERATOR_SESSION_EXPIRED_MESSAGE,
+  OPERATOR_SIGN_IN_REQUIRED_MESSAGE,
+} from "../lib/operatorSession";
+import { useOperatorSession } from "./OperatorSessionContext";
+import {
   deriveConnectionMode,
   isShowcaseRequested,
   type ConnectionMode,
@@ -105,6 +110,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () => new ApiClient({ baseUrl: resolveApiBaseUrl(import.meta.env) }),
   );
+  const operator = useOperatorSession();
+  const getOperatorToken = operator.getToken;
+  const expireOperator = operator.expire;
+  const operatorSignedIn = operator.session !== null;
 
   const [connection, setConnection] = useState<ConnectionMode>(
     showcaseRequested ? "offline" : "checking",
@@ -144,6 +153,78 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [refreshCooldownSeconds, setRefreshCooldownSeconds] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
   const refreshControllerRef = useRef<RefreshController | null>(null);
+
+  const applyRefreshStatus = useCallback((status: RefreshStatusData | null) => {
+    if (!status) {
+      setRefreshStatus(null);
+      return;
+    }
+    setRefreshStatus(status);
+    const refreshController = refreshControllerRef.current;
+    if (
+      status.active_job &&
+      refreshController &&
+      !refreshController.isActive()
+    ) {
+      // Another tab or a previous page load started this job. Follow it
+      // instead of creating a second one. The controller refuses to poll
+      // without an operator token.
+      void refreshController.track(status.active_job);
+    } else if (!status.active_job && status.latest_job) {
+      setRefreshJob(status.latest_job);
+    }
+    if (!refreshController?.isActive()) {
+      setRefreshCooldownSeconds(
+        status.cooldown_active ? status.cooldown_retry_after_seconds : 0,
+      );
+    }
+  }, []);
+
+  /**
+   * Refresh state is operator-scoped. Anonymous visitors never call the
+   * protected status endpoint, so a public page load produces no 401 noise.
+   */
+  const syncRefreshStatus = useCallback(
+    async (signal?: AbortSignal) => {
+      if (showcaseRequested) {
+        setRefreshStatus(null);
+        return;
+      }
+      const token = getOperatorToken();
+      if (!token) {
+        setRefreshStatus(null);
+        setRefreshJob(null);
+        setRefreshJobActive(false);
+        setRefreshCooldownSeconds(0);
+        return;
+      }
+      try {
+        const envelope = await client.get<Envelope<RefreshStatusData>>(
+          "ingestion/refresh/status",
+          { signal, token },
+        );
+        if (signal?.aborted) {
+          return;
+        }
+        applyRefreshStatus(envelope.data);
+      } catch (error) {
+        if (isAbortError(error)) {
+          return;
+        }
+        setRefreshStatus(null);
+        if (error instanceof ApiError && error.status === 401) {
+          expireOperator(OPERATOR_SESSION_EXPIRED_MESSAGE);
+        }
+      }
+    },
+    [
+      applyRefreshStatus,
+      client,
+      expireOperator,
+      getOperatorToken,
+      showcaseRequested,
+    ],
+  );
 
   const refresh = useCallback(() => {
     controllerRef.current?.abort();
@@ -207,9 +288,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           signal,
         }),
         loadEventSnapshot(client, signal),
-        client.get<Envelope<RefreshStatusData>>("ingestion/refresh/status", {
-          signal,
-        }),
       ]);
 
       if (signal.aborted) {
@@ -263,32 +341,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       );
       setLastCheckedAt(new Date().toISOString());
 
-      const statusResult = results[3];
-      if (statusResult.status === "fulfilled") {
-        const status = statusResult.value.data;
-        setRefreshStatus(status);
-        const refreshController = refreshControllerRef.current;
-        if (
-          status.active_job &&
-          refreshController &&
-          !refreshController.isActive()
-        ) {
-          // Another tab or a previous page load started this job. Follow it
-          // instead of creating a second one.
-          void refreshController.track(status.active_job);
-        } else if (!status.active_job && status.latest_job) {
-          setRefreshJob(status.latest_job);
-        }
-        if (!refreshController?.isActive()) {
-          setRefreshCooldownSeconds(
-            status.cooldown_active ? status.cooldown_retry_after_seconds : 0,
-          );
-        }
-      }
+      await syncRefreshStatus(signal);
 
       setIsRefreshing(false);
     })();
-  }, [client, showcaseRequested]);
+  }, [client, showcaseRequested, syncRefreshStatus]);
 
   const refreshRef = useRef(refresh);
   useEffect(() => {
@@ -300,6 +357,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       new RefreshController({
         client,
         mode: showcaseRequested ? "showcase" : "live",
+        getToken: getOperatorToken,
+        onUnauthorized: () => expireOperator(OPERATOR_SESSION_EXPIRED_MESSAGE),
         onJob: setRefreshJob,
         onActiveChange: setRefreshJobActive,
         onError: setRefreshError,
@@ -314,12 +373,35 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (providers && providers.length === 0) {
         return;
       }
+      if (!getOperatorToken()) {
+        setRefreshError(OPERATOR_SIGN_IN_REQUIRED_MESSAGE);
+        return;
+      }
       void refreshController.start(providers);
     },
-    [refreshController],
+    [getOperatorToken, refreshController],
   );
 
   const clearRefreshError = useCallback(() => setRefreshError(null), []);
+
+  const wasOperatorSignedIn = useRef(operatorSignedIn);
+  useEffect(() => {
+    if (wasOperatorSignedIn.current && !operatorSignedIn) {
+      refreshControllerRef.current?.cancel();
+      setRefreshStatus(null);
+      setRefreshJob(null);
+      setRefreshJobActive(false);
+      setRefreshCooldownSeconds(0);
+      setRefreshError(null);
+    }
+    wasOperatorSignedIn.current = operatorSignedIn;
+  }, [operatorSignedIn]);
+
+  useEffect(() => {
+    if (operatorSignedIn) {
+      void syncRefreshStatus();
+    }
+  }, [operatorSignedIn, syncRefreshStatus]);
 
   useEffect(() => {
     if (refreshCooldownSeconds <= 0) {

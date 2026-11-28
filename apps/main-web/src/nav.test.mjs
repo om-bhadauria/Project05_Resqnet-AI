@@ -64,6 +64,7 @@ test("only the implemented pages are enabled and routable", () => {
     ["Cyclone Monitoring", "/cyclone"],
     ["Earthquake Monitoring", "/earthquake"],
     ["Wildfire Monitoring", "/wildfire"],
+    ["Satellite Intelligence", "/satellite"],
     ["AI Risk Analysis", "/risk"],
     ["Incident Management", "/incidents"],
     ["Analytics & Insights", "/analytics"],
@@ -74,7 +75,7 @@ test("only the implemented pages are enabled and routable", () => {
 
 test("every disabled module has no path and cannot navigate", () => {
   const disabled = nav.allNavItems().filter((item) => !item.enabled);
-  assert.equal(disabled.length, 8);
+  assert.equal(disabled.length, 7);
 
   for (const item of disabled) {
     assert.equal(item.path, "", `${item.label} must not carry a route`);
@@ -98,6 +99,7 @@ test("selecting an enabled module always returns its route", () => {
     "/earthquake",
     "/cyclone",
     "/wildfire",
+    "/satellite",
     "/analytics",
     "/reports",
     "/risk",
@@ -118,7 +120,7 @@ test("the legacy geospatial route is a known compatibility alias, not a nav item
 });
 
 test("unknown paths never resolve to a navigation item", () => {
-  assert.equal(nav.navItemForPath("/satellite"), null);
+  assert.equal(nav.navItemForPath("/unknown-route"), null);
   assert.equal(nav.navItemForPath(""), null);
 });
 
@@ -131,9 +133,11 @@ test("page titles cover the implemented pages and the alias", () => {
     "/geospatial",
     "/incidents",
     "/map",
+    "/operator",
     "/overview",
     "/reports",
     "/risk",
+    "/satellite",
     "/sources",
     "/weather",
     "/wildfire",
@@ -151,4 +155,5 @@ test("page titles cover the implemented pages and the alias", () => {
   assert.equal(nav.isPagePath("/analytics"), true);
   assert.equal(nav.isPagePath("/reports"), true);
   assert.equal(nav.isPagePath("/risk"), true);
+  assert.equal(nav.isPagePath("/satellite"), true);
 });

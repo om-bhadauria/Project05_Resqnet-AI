@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["tests", "backend/tests"]
+pythonpath = ["backend"]
+addopts = "--basetemp=backend/.test-tmp -p no:cacheprovider"

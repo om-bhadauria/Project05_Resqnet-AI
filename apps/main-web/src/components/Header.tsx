@@ -12,6 +12,7 @@ import {
   type ConnectionMode,
 } from "../lib/showcase";
 import type { RefreshJob } from "../lib/types";
+import { toHref } from "../lib/router";
 import Icon from "./Icon";
 
 export default function Header({
@@ -25,6 +26,10 @@ export default function Header({
   refreshJob,
   refreshActive,
   refreshCooldownSeconds,
+  operatorSignedIn,
+  operatorEmail,
+  operatorHref,
+  operatorActive,
   onSearch,
   onRefresh,
   onOpenNav,
@@ -39,6 +44,10 @@ export default function Header({
   refreshJob: RefreshJob | null;
   refreshActive: boolean;
   refreshCooldownSeconds: number;
+  operatorSignedIn: boolean;
+  operatorEmail: string | null;
+  operatorHref: string;
+  operatorActive: boolean;
   onSearch: (query: string) => void;
   onRefresh: () => void;
   onOpenNav: () => void;
@@ -141,27 +150,47 @@ export default function Header({
           <span className="rq-badge rq-badge--showcase" title="Backend is disabled for this build.">
             {OFFLINE_SHORT_LABEL}
           </span>
-        ) : null}
-
-        <button
-          type="button"
-          className="rq-refresh-button"
-          onClick={onRefresh}
-          disabled={disabled}
-          data-active={jobActive ? "true" : "false"}
-          aria-busy={jobActive}
-          title={refreshTitle}
-          aria-label={
-            showcase
-              ? "Refresh unavailable in offline showcase"
-              : jobActive
-                ? "Live refresh in progress"
-                : "Start manual live refresh"
-          }
-        >
-          <Icon name="refresh" size={15} />
-          <span aria-live="polite">{refreshLabel}</span>
-        </button>
+        ) : !operatorSignedIn ? (
+          <a
+            className="rq-operator-entry"
+            href={toHref(operatorHref)}
+            title="Operator access — sign in to refresh provider feeds"
+            aria-label="Operator access"
+            aria-current={operatorActive ? "page" : undefined}
+          >
+            <Icon name="key" size={14} />
+            <span>Operator</span>
+          </a>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="rq-refresh-button"
+              onClick={onRefresh}
+              disabled={disabled}
+              data-active={jobActive ? "true" : "false"}
+              aria-busy={jobActive}
+              title={refreshTitle}
+              aria-label={
+                jobActive ? "Live refresh in progress" : "Start manual live refresh"
+              }
+            >
+              <Icon name="refresh" size={15} />
+              <span aria-live="polite">{refreshLabel}</span>
+            </button>
+            <a
+              className="rq-operator-entry rq-operator-entry--signed-in"
+              href={toHref(operatorHref)}
+              title={`Operator session active${operatorEmail ? ` · ${operatorEmail}` : ""}. Manage or end the session.`}
+              aria-label="Operator session"
+              aria-current={operatorActive ? "page" : undefined}
+            >
+              <Icon name="key" size={14} />
+              <span>Operator</span>
+              <span className="rq-operator-entry-dot" aria-hidden="true" />
+            </a>
+          </>
+        )}
       </div>
     </header>
   );

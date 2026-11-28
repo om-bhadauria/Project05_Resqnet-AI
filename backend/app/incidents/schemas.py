@@ -271,3 +271,48 @@ class IncidentTimelineEnvelope(BaseModel):
     data: list[IncidentTimelineEventResponse]
     meta: ResponseMeta
 
+
+class IncidentSatelliteEvidenceResponse(BaseModel):
+    incident_id: UUID
+    latitude: float
+    longitude: float
+    satellite_status: Literal["available", "unavailable"]
+    water_detected: bool = False
+    evidence_category: Literal[
+        "surface_water_observation",
+        "persistent_surface_water",
+        "new_surface_water_observation",
+        "potential_flood_change",
+        "validated_flood_evidence",
+        "uncertain",
+        "baseline_unavailable",
+        "satellite_unavailable",
+    ] = "satellite_unavailable"
+    sensor: str | None = None
+    mission: str | None = None
+    observed_at: datetime | None = None
+    area_km2: float | None = None
+    confidence: str | None = None
+    baseline_status: str | None = None
+    scl_status: str | None = None
+    valid_coverage_percent: float | None = None
+    point_risk_score: float | None = None
+    point_risk_level: str | None = None
+    limitations: list[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Citizen reports start unverified. Submission is not confirmation. "
+        "Satellite observations indicate surface water or detected change but do not "
+        "automatically verify reports or trigger rescue team dispatch. Ground validation required."
+    )
+
+    @field_serializer("observed_at")
+    def _serialize_observed_at(self, value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        return _utc_timestamp(value)
+
+
+class IncidentSatelliteEvidenceEnvelope(BaseModel):
+    data: IncidentSatelliteEvidenceResponse
+    meta: ResponseMeta
+

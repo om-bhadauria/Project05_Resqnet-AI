@@ -83,6 +83,8 @@ class MpcSearchFilters:
     instrument_mode: str | None = None
     orbit_direction: str | None = None
     polarisation: tuple[str, ...] | None = None
+    relative_orbit: int | None = None
+    absolute_orbit: int | None = None
 
     def query_payload(self) -> dict:
         query: dict[str, dict[str, object]] = {}
@@ -101,11 +103,17 @@ class MpcSearchFilters:
                 query["sar:polarizations"] = {
                     "contains": ordered.split(",")
                 }
+        if self.relative_orbit is not None:
+            query["sat:relative_orbit"] = {"eq": self.relative_orbit}
+        if self.absolute_orbit is not None:
+            query["sat:absolute_orbit"] = {"eq": self.absolute_orbit}
         return {"query": query} if query else {}
 
 
 class PlanetaryComputerCatalogProvider:
     """Read-only MPC STAC client for Sentinel-1 GRD discovery."""
+
+    provider_id: str = "mpc"
 
     def __init__(
         self,

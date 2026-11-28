@@ -30,11 +30,20 @@ def commit_or_raise(session: Session) -> None:
 
 
 class Database:
-    def __init__(self, database_url: str, *, sqlite_busy_timeout_ms: int | None = None) -> None:
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        sqlite_busy_timeout_ms: int | None = None,
+        pool_size: int = 10,
+        max_overflow: int = 20,
+        pool_timeout: float = 30.0,
+        pool_recycle: int = 1800,
+    ) -> None:
         is_sqlite = database_url.startswith("sqlite")
-        connect_args = {"check_same_thread": False} if is_sqlite else {}
-        self.engine: Engine = create_engine(database_url, connect_args=connect_args)
         if is_sqlite:
+            connect_args = {"check_same_thread": False}
+            self.engine: Engine = create_engine(database_url, connect_args=connect_args)
             if sqlite_busy_timeout_ms is not None:
                 if sqlite_busy_timeout_ms < 0:
                     raise ValueError("sqlite_busy_timeout_ms cannot be negative.")
@@ -51,6 +60,15 @@ class Database:
                     cursor.close()
 
             event.listen(self.engine, "connect", _on_connect)
+        else:
+            self.engine = create_engine(
+                database_url,
+                pool_pre_ping=True,
+                pool_size=pool_size,
+                max_overflow=max_overflow,
+                pool_timeout=pool_timeout,
+                pool_recycle=pool_recycle,
+            )
         self.session_factory = sessionmaker(
             bind=self.engine,
             autoflush=False,

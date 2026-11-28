@@ -50,7 +50,7 @@ Use 400 for malformed JSON, 401 for missing/invalid auth, 403 for authorization 
 | Freshness | current, stale, unavailable, with assessed_at or retrieved_at |
 | Incident lifecycle | reported, triaged, active, resolved, closed; separate from verification |
 | Incident photo evidence | at most one JPEG/PNG per incident; readable only by the reporter who owns the incident; never part of the public projection |
-| Alert status | draft, pending_approval, approved, queued, sent, failed, cancelled |
+| Alert status | draft, pending_approval, approved, queued, processing, sent, partially_delivered, failed, cancelled |
 | Simulation | true persists downstream and makes real SMS delivery ineligible |
 | Satellite collection | sentinel-1-grd, sentinel-2-l2a |
 | Satellite acquisition status | candidate (metadata-only pairing; not a confirmed flood observation) |
@@ -107,8 +107,12 @@ Use 400 for malformed JSON, 401 for missing/invalid auth, 403 for authorization 
 | GET /satellite/results | List analysis results | Implemented; empty until a processor exists |
 | GET /satellite/results/{result_id} | Read one analysis result and extents | Implemented; verifier or rescue-operator token required |
 | GET /alerts | List scope-filtered alerts | Public/authorized |
-| POST /alerts | Create an alert draft only | Coordinator |
-| POST /alerts/{alert_id}/approve | Approve a supported alert | Separately authorized approver |
+| POST /alerts | Create an alert draft only | Operator or Coordinator |
+| POST /alerts/{alert_id}/approve | Approve a supported alert | Coordinator or Administrator |
+| POST /alerts/{alert_id}/dispatch | Dispatch an approved alert to targeted recipients | Operator or Coordinator |
+| GET /alerts/{alert_id}/deliveries | Read delivery stats and attempts (contact-masked) | Operator or Coordinator |
+| POST /alerts/{alert_id}/retry | Retry failed delivery attempts (MAX_DELIVERY_RETRIES=3) | Operator or Coordinator |
+| GET /events | List global disaster events (bbox, hazard, severity, provider_id, country) | Public read-only |
 | PATCH /incidents/{incident_id}/observed-status | Record an observed-status transition | Implemented; verifier or rescue-operator token required |
 | GET /incidents/{incident_id}/audit | Read incident audit entries | Implemented; verifier or rescue-operator token required |
 | GET /rescue-teams | List organization-scoped demo teams | Implemented; rescue-operator token required |
@@ -641,6 +645,30 @@ Creates an alert in draft. Require target area/audience, message, urgency, suppo
 After server-side authorization and evidence checks, moves a qualifying alert to approved and returns approver audit metadata. Queueing/delivery are separate internal operations.
 
 **Hard rule:** if an incident or alert is simulated, approval may create only simulated delivery records; it must never result in real SMS regardless of client input, role, or UI state.
+
+### POST /api/v1/alerts/{alert_id}/dispatch
+
+Dispatches an approved alert to eligible recipients in the target area. The alert transitions to `processing`, resolves contacts via targeting models, and initiates delivery across enabled channels (SMS, Push). For simulated alerts, attempts are marked `skipped_simulation` with no real network transmission.
+
+### GET /api/v1/alerts/{alert_id}/deliveries
+
+Returns delivery summary statistics (`total_recipients`, `delivered_count`, `skipped_simulation_count`, `failed_count`) and individualized delivery attempts with privacy-preserving contact masking (`mask_contact`: phone numbers and tokens never exposed in full).
+
+### POST /api/v1/alerts/{alert_id}/retry
+
+Retries delivery for failed attempts on an alert. Enforces bounded retries (`MAX_DELIVERY_RETRIES = 3`) and isolates permanent errors (`opted_out`, `invalid_recipient`, `number_unreachable_permanent`, `channel_unsupported`) from repeated execution. Transitions the alert back to `processing` during execution and computes final stats (`sent`, `partially_delivered`, `failed`).
+
+### GET /api/v1/events (Global Disaster Intelligence)
+
+Lists global disaster events from registered official providers (USGS, GDACS, NASA EONET). Supports query parameters:
+- `bbox`: `min_lon,min_lat,max_lon,max_lat`. Fully supports antimeridian crossings where `min_lon > max_lon` across 180° dateline (e.g., Pacific Basin queries).
+- `hazard`: hazard category filtering (e.g., `flood`, `earthquake`, `cyclone`).
+- `severity`: severity band filtering (e.g., `critical`, `high`, `moderate`, `low`).
+- `provider_id`: provider identifier (e.g., `usgs`, `gdacs`, `nasa_eonet`).
+- `country`: case-insensitive match on event location label.
+- `limit`, `offset`: pagination controls.
+
+**Architectural Separation:** Global disaster events are external intelligence feeds and can never automatically create operational rescue incidents or trigger rescue dispatch without human verification and local corroboration.
 
 ### Rescue coordination
 

@@ -1,9 +1,10 @@
 /*
- * RESQNET-AI design tokens (Phase 1C)
+ * RESQNET-AI design tokens (Phase 3A-UX)
  *
  * A single source of truth for colour, type, spacing, borders, radii, shadow,
  * layout widths, navigation states, status indicators, and breakpoints.
  * Components never hard-code a hex value for a shared role.
+ * This token set is the canonical source for both Main Website and Rescue Dashboard.
  */
 
 :root {
@@ -16,11 +17,35 @@
   --rq-surface-2: #121b27;
   --rq-surface-3: #16212e;
   --rq-surface-hover: #182433;
+  --rq-surface-elevated: #141e2c;
+
+  /* ---- Atmospheric depth gradients ---- */
+  --rq-bg-atmosphere: radial-gradient(
+      1400px 720px at 78% -12%,
+      rgba(45, 96, 122, 0.18),
+      transparent 64%
+    ),
+    radial-gradient(
+      900px 520px at 15% 105%,
+      rgba(26, 52, 84, 0.14),
+      transparent 58%
+    ),
+    var(--rq-bg);
+
+  /* ---- Floating glassmorphism (restricted to floating chrome & map overlays) ---- */
+  --rq-glass-bg: rgba(12, 18, 27, 0.78);
+  --rq-glass-bg-hover: rgba(17, 26, 38, 0.88);
+  --rq-glass-border: rgba(104, 196, 226, 0.16);
+  --rq-glass-border-strong: rgba(104, 196, 226, 0.32);
+  --rq-glass-blur: blur(14px) saturate(140%);
+  --rq-glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.04) inset;
 
   /* ---- Lines ---- */
   --rq-line: #1d2836;
   --rq-line-strong: #2a394b;
   --rq-line-accent: rgba(104, 196, 226, 0.42);
+  --rq-line-subtle: #151d28;
 
   /* ---- Text ---- */
   --rq-text: #e4ebf3;
@@ -28,20 +53,28 @@
   --rq-text-muted: #7c8b9d;
   --rq-text-faint: #5f6e80;
   --rq-text-inverse: #08121b;
+  --rq-text-on-accent: #061017;
 
   /* ---- Accent: restrained cold cyan ---- */
   --rq-accent: #68c4e2;
   --rq-accent-strong: #8ad6ee;
   --rq-accent-soft: rgba(104, 196, 226, 0.1);
   --rq-accent-line: rgba(104, 196, 226, 0.32);
+  --rq-accent-glow: rgba(104, 196, 226, 0.18);
+  --rq-accent-gradient: linear-gradient(135deg, #8ad6ee 0%, #45b1d5 100%);
+  --rq-accent-glow-subtle: 0 0 16px rgba(104, 196, 226, 0.24);
+  --rq-accent-glow-strong: 0 0 32px rgba(104, 196, 226, 0.45);
 
   /* ---- Status: deliberately desaturated ---- */
   --rq-good: #5fb99c;
   --rq-good-soft: rgba(95, 185, 156, 0.11);
+  --rq-good-glow: rgba(95, 185, 156, 0.18);
   --rq-warn: #d3a04a;
   --rq-warn-soft: rgba(211, 160, 74, 0.11);
+  --rq-warn-glow: rgba(211, 160, 74, 0.18);
   --rq-bad: #cf7373;
   --rq-bad-soft: rgba(207, 115, 115, 0.11);
+  --rq-bad-glow: rgba(207, 115, 115, 0.18);
   --rq-neutral: #8f9eb0;
   --rq-neutral-soft: rgba(143, 158, 176, 0.1);
 
@@ -61,9 +94,49 @@
   --rq-hazard-heatwave: #d48670;
   --rq-hazard-other: #93a1b2;
 
+  /* ---- Verification status tones ---- */
+  --rq-verify-verified: var(--rq-good);
+  --rq-verify-verified-soft: var(--rq-good-soft);
+  --rq-verify-corroborated: var(--rq-good);
+  --rq-verify-corroborated-soft: var(--rq-good-soft);
+  --rq-verify-under_review: var(--rq-warn);
+  --rq-verify-under_review-soft: var(--rq-warn-soft);
+  --rq-verify-unverified: var(--rq-neutral);
+  --rq-verify-unverified-soft: var(--rq-neutral-soft);
+  --rq-verify-rejected: var(--rq-bad);
+  --rq-verify-rejected-soft: var(--rq-bad-soft);
+  --rq-verify-unknown: var(--rq-text-muted);
+
+  /* ---- Observed status tones ---- */
+  --rq-observed-active: var(--rq-accent);
+  --rq-observed-triaged: var(--rq-warn);
+  --rq-observed-reported: var(--rq-neutral);
+  --rq-observed-resolved: var(--rq-good);
+
+  /* ---- Risk level tones ---- */
+  --rq-risk-high: var(--rq-bad);
+  --rq-risk-high-soft: var(--rq-bad-soft);
+  --rq-risk-elevated: var(--rq-warn);
+  --rq-risk-elevated-soft: var(--rq-warn-soft);
+  --rq-risk-lower: var(--rq-accent);
+  --rq-risk-lower-soft: var(--rq-accent-soft);
+  --rq-risk-unknown: var(--rq-neutral);
+  --rq-risk-unknown-soft: var(--rq-neutral-soft);
+
+  /* ---- Freshness tones ---- */
+  --rq-freshness-current: var(--rq-good);
+  --rq-freshness-current-soft: var(--rq-good-soft);
+  --rq-freshness-stale: var(--rq-warn);
+  --rq-freshness-stale-soft: var(--rq-warn-soft);
+  --rq-freshness-unknown: var(--rq-neutral);
+  --rq-freshness-unknown-soft: var(--rq-neutral-soft);
+  --rq-freshness-unavailable: var(--rq-bad);
+  --rq-freshness-unavailable-soft: var(--rq-bad-soft);
+
   /* ---- Typography ---- */
   --rq-font-sans: Inter, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --rq-font-display: "Space Grotesk", var(--rq-font-sans);
   --rq-font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono",
     "Roboto Mono", Menlo, Consolas, monospace;
 
@@ -75,6 +148,7 @@
   --rq-text-lg: 1.08rem;
   --rq-text-xl: 1.32rem;
   --rq-text-2xl: clamp(1.5rem, 2.4vw, 1.85rem);
+  --rq-text-3xl: clamp(1.85rem, 3vw, 2.4rem);
 
   --rq-leading-tight: 1.25;
   --rq-leading-normal: 1.5;
@@ -82,6 +156,7 @@
 
   --rq-tracking-wide: 0.14em;
   --rq-tracking-label: 0.08em;
+  --rq-tracking-tight: -0.022em;
 
   /* ---- Spacing ---- */
   --rq-space-1: 4px;
@@ -93,19 +168,26 @@
   --rq-space-7: 32px;
   --rq-space-8: 40px;
   --rq-space-9: 56px;
+  --rq-space-10: 72px;
 
   /* ---- Radii: restrained, no inflated card corners ---- */
   --rq-radius-xs: 3px;
   --rq-radius-sm: 5px;
   --rq-radius-md: 7px;
   --rq-radius-lg: 9px;
+  --rq-radius-xl: 12px;
   --rq-radius-pill: 999px;
 
   /* ---- Shadows: depth from borders first ---- */
   --rq-shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.02) inset,
     0 10px 30px rgba(0, 0, 0, 0.18);
+  --rq-shadow-panel-strong: 0 2px 0 rgba(255, 255, 255, 0.03) inset,
+    0 16px 48px rgba(0, 0, 0, 0.24);
   --rq-shadow-overlay: 0 18px 50px rgba(0, 0, 0, 0.42);
   --rq-shadow-toast: 0 14px 40px rgba(0, 0, 0, 0.45);
+  --rq-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.02) inset,
+    0 4px 16px rgba(0, 0, 0, 0.15);
+  --rq-shadow-elevated: 0 8px 32px rgba(0, 0, 0, 0.28);
 
   /* ---- Layout ---- */
   --rq-sidebar-width: 264px;
@@ -114,6 +196,7 @@
   --rq-content-max: 1560px;
   --rq-gutter: 28px;
   --rq-gutter-tight: 16px;
+  --rq-container-padding: 28px;
 
   /* ---- Navigation states ---- */
   --rq-nav-item-height: 38px;
@@ -124,10 +207,15 @@
 
   /* ---- Focus and motion ---- */
   --rq-focus-ring: 0 0 0 2px var(--rq-bg), 0 0 0 4px var(--rq-accent);
+  --rq-focus-ring-inset: inset 0 0 0 2px var(--rq-bg), inset 0 0 0 4px var(--rq-accent);
   --rq-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --rq-ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --rq-ease-cinematic: cubic-bezier(0.16, 1, 0.3, 1);
   --rq-duration-fast: 120ms;
   --rq-duration: 180ms;
   --rq-duration-slow: 320ms;
+  --rq-duration-enter: 280ms;
+  --rq-duration-hover: 140ms;
 
   /* ---- Breakpoints (custom properties cannot be used inside media
      queries, so shell.css repeats these literal values) ---- */
@@ -138,4 +226,12 @@
   --rq-bp-tablet: 860px;
   --rq-bp-mobile: 640px;
   --rq-bp-narrow: 420px;
+
+  /* ---- Z-index scale ---- */
+  --rq-z-dropdown: 100;
+  --rq-z-sticky: 200;
+  --rq-z-modal: 400;
+  --rq-z-toast: 500;
+  --rq-z-tooltip: 600;
+  --rq-z-nav-drawer: 800;
 }

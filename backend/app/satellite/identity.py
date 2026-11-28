@@ -224,14 +224,15 @@ def canonical_acquisition_key(
 def identity_from_product(product: ProviderProduct) -> AcquisitionIdentity:
     """Convenience wrapper for a normalized provider product.
 
-    ``acquisition_start`` is preferred over ``acquired_at`` because MPC's
-    ``acquired_at`` may be an item midpoint in a future adapter. A provider
-    that only exposes one instant yields an incomplete identity.
+    Only ``acquisition_start`` is used as the start. ``acquired_at`` is
+    display-only: for MPC it can be the STAC item midpoint, and substituting
+    it would fabricate a start that the provider never supplied. A provider
+    that exposes a single instant therefore yields an incomplete identity.
     """
 
     return canonical_acquisition_key(
         platform=product.platform,
-        start=product.acquisition_start or product.acquired_at,
+        start=product.acquisition_start,
         end=product.acquisition_end,
         relative_orbit=product.relative_orbit,
         mode=product.instrument_mode,

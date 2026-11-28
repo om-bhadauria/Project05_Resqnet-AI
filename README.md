@@ -2,7 +2,7 @@
 
 RESQNET AI is a proposed disaster-intelligence platform. The initial scope is flood and urban-waterlogging risk assessment, citizen incident reporting, evidence-supported alerts, and rescue-team coordination.
 
-This repository contains **Phase 2: persistent local operational workflows**. The FastAPI API uses SQLAlchemy with SQLite for offline development and has PostgreSQL/Alembic schema support. The web applications use documented demo data and local signed sessions for protected workflows. The Flutter client is a repository-owned Android project with two installable debug variants: **RESQNET Citizen Live** (backend-connected reporting) and **RESQNET Citizen Demo** (standalone local simulation). It includes an optional **read-only weather context adapter** (Open-Meteo) that reports rainfall context through the backend, plus a **satellite catalog discovery foundation** for Copernicus Sentinel-1/-2 metadata. That foundation does not download imagery, run raster processing, or produce flood extents. The repository does not include satellite feeds or imagery, predictive AI, SMS delivery, or connections to Supabase, Firebase Cloud Messaging, Twilio, Grok, or any other external service.
+This repository contains **Milestone 8: Production Release Candidate (v1.0.0-rc1)**. The platform features an end-to-end operational disaster management architecture comprising a hardened FastAPI backend and three client surfaces: **Main Web Dashboard** (global disaster intelligence), **Rescue Dashboard** (verifier triage and rescue operations console), and **Citizen Mobile** (Android/iOS Flutter app with Live and Demo product flavors). The platform includes automated database health checks, structured JSON logging with automated PII redaction, WAL-safe database backup tooling, Kubernetes-compliant health probes, production Nginx configurations, and release-ready Android code signing. External feeds (USGS, GDACS, NASA EONET) and heuristic risk scoring (`flood-rules-v0.1`) are explicitly labeled with data provenance and uncertainty. Live carrier SMS, push notifications, and live Copernicus CDSE satellite downloads require authorized operational credentials and remain safely fenced in development and test environments.
 
 ## Applications
 
@@ -78,8 +78,14 @@ Both can be installed side by side. Build commands, networking for emulator vers
 3. **Phase 2 — Operational workflows:** roles, verification, rescue coordination, and audit trails.
 4. **Phase 3 — Controlled integrations:** Supabase/PostGIS plus approved data and notification adapters.
 5. **Phase 4 — Evidence-backed intelligence:** evaluated risk models, monitoring, human review, and alert governance.
+6. **Milestone 6 — Enterprise Rescue Operations:** unified incident triage, audit log enforcement, two-person rule, and visual QA.
+7. **Milestone 7 — Global Disaster Intelligence & Operational Resilience:**
+   - **M7.1 Backend Test Stabilization:** Alembic migration lineage and test suite stabilization across Windows environments.
+   - **M7.2 Incident Lifecycle Integration:** Citizen-to-rescue operational workflow with immutable audit logging and role separation.
+   - **M7.3 GeoAlert & Notification Intelligence:** Geographic targeting, two-person authorization, citizen opt-in filtering, and public alert inboxes.
+   - **M7.4 Global Disaster Intelligence & Resilience:** Worldwide bounds with antimeridian/dateline crossing support, resilient provider ingestion with exponential backoff and jitter, bounded GeoAlert retries (`MAX_DELIVERY_RETRIES = 3`), permanent error isolation, and Flutter mobile offline draft/retry queueing.
 
-See [roadmap.md](docs/roadmap.md) for acceptance criteria.
+See [roadmap.md](docs/roadmap.md) for acceptance criteria and milestone reports.
 
 ## Decisions and assumptions
 

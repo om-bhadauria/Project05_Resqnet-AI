@@ -1,4 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Map as MapLibreMap,
+  NavigationControl,
+  Popup,
+  ScaleControl,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type MapGeoJSONFeature,
+} from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { Feature, FeatureCollection, Point } from "geojson";
 
 import { Icon } from "./Icon";
 import {
@@ -18,7 +30,10 @@ import {
   severityFor,
 } from "../disasterEvents";
 import { formatTime } from "../format";
-import type { Coordinates, DisasterEvent, Incident } from "../types";
+import type { Coordinates, DisasterEvent, Incident, SatelliteExtentFeature } from "../types";
+
+// Ensure MapLibre worker URL works in production
+setWorkerUrl(maplibreWorkerUrl);
 
 const TILE_SIZE = 256;
 const MIN_ZOOM = 2;
@@ -29,14 +44,17 @@ const OSM_ATTRIBUTION = "https://www.openstreetmap.org/copyright";
 interface RescueMapProps {
   incidents: Incident[];
   events: DisasterEvent[];
+  satelliteExtents?: SatelliteExtentFeature[];
   selectedIncidentId: string | null;
   selectedEventId: string | null;
   eventsState: "idle" | "loading" | "loaded" | "error";
   eventsError: string | null;
-  visibleLayers: Record<"incidents" | "events", boolean>;
-  onToggleLayer: (layer: "incidents" | "events") => void;
+  visibleLayers: Record<"incidents" | "events" | "satellite", boolean>;
+  onToggleLayer: (layer: "incidents" | "events" | "satellite") => void;
   onSelectIncident: (id: string) => void;
   onSelectEvent: (event: DisasterEvent) => void;
+  isDrawerOpen?: boolean;
+  onToggleDrawer?: () => void;
 }
 
 interface ViewState {
@@ -48,13 +66,13 @@ interface ViewState {
 function riskColor(risk: string): string {
   switch (risk) {
     case "high":
-      return "var(--critical)";
+      return "var(--rq-bad, #cf7373)";
     case "elevated":
-      return "var(--warning)";
+      return "var(--rq-warn, #d3a04a)";
     case "lower":
-      return "var(--accent)";
+      return "var(--rq-accent, #68c4e2)";
     default:
-      return "var(--muted)";
+      return "var(--rq-neutral, #8f9eb0)";
   }
 }
 
@@ -62,9 +80,140 @@ function tileUrl(zoom: number, x: number, y: number): string {
   return "https://tile.openstreetmap.org/" + zoom + "/" + x + "/" + y + ".png";
 }
 
+const CLUSTER_SOURCE = "rq-rescue-clusters";
+const EVENT_SOURCE = "rq-rescue-events";
+const HIGHLIGHT_SOURCE = "rq-rescue-highlight";
+const INCIDENT_SOURCE = "rq-rescue-incidents";
+
+const CLUSTER_HIT_LAYER = "rq-rescue-cluster-hit";
+const CLUSTER_ICON_LAYER = "rq-rescue-cluster-icon";
+const EVENT_HIT_LAYER = "rq-rescue-event-hit";
+const HIGHLIGHT_HALO_LAYER = "rq-rescue-highlight-halo";
+const HIGHLIGHT_ICON_LAYER = "rq-rescue-highlight-icon";
+const EVENT_ICON_LAYER = "rq-rescue-event-icon";
+const INCIDENT_HALO_LAYER = "rq-rescue-incident-halo";
+const INCIDENT_HIT_LAYER = "rq-rescue-incident-hit";
+const INCIDENT_ICON_LAYER = "rq-rescue-incident-icon";
+
+interface EventProperties {
+  eventId: string;
+  hazard: string;
+  hazardLabel: string;
+  title: string;
+  freshness: string;
+  severity: string | null;
+  icon: string;
+  role?: "selected" | "context" | "nearby";
+}
+
+interface ClusterProperties {
+  cluster: true;
+  count: number;
+  current: number;
+  stale: number;
+  unknown: number;
+  expansionZoom: number;
+  longitude: number;
+  latitude: number;
+  icon: string;
+}
+
+interface IncidentProperties {
+  incidentId: string;
+  category: string;
+  label: string;
+  verificationStatus: string;
+  estimatedRisk: string | null;
+  isDemo: boolean;
+  icon: string;
+  selected: boolean;
+}
+
+type EventFeature = import("geojson").Feature<import("geojson").Point, EventProperties>;
+type ClusterFeature = import("geojson").Feature<import("geojson").Point, ClusterProperties>;
+type IncidentFeature = import("geojson").Feature<import("geojson").Point, IncidentProperties>;
+
+interface EventProperties {
+  eventId: string;
+  hazard: string;
+  hazardLabel: string;
+  title: string;
+  freshness: string;
+  severity: string | null;
+  icon: string;
+  role?: "selected" | "context" | "nearby";
+}
+
+interface ClusterProperties {
+  cluster: true;
+  count: number;
+  current: number;
+  stale: number;
+  unknown: number;
+  expansionZoom: number;
+  longitude: number;
+  latitude: number;
+  icon: string;
+}
+
+interface IncidentProperties {
+  incidentId: string;
+  category: string;
+  label: string;
+  verificationStatus: string;
+  estimatedRisk: string | null;
+  isDemo: boolean;
+  icon: string;
+  selected: boolean;
+}
+
+interface ClusterProperties {
+  cluster: true;
+  count: number;
+  current: number;
+  stale: number;
+  unknown: number;
+  expansionZoom: number;
+  longitude: number;
+  latitude: number;
+  icon: string;
+}
+
+interface IncidentProperties {
+  incidentId: string;
+  category: string;
+  label: string;
+  verificationStatus: string;
+  estimatedRisk: string | null;
+  isDemo: boolean;
+  icon: string;
+  selected: boolean;
+}
+
+function emptyCollection(): import("geojson").FeatureCollection<import("geojson").Point> {
+  return { type: "FeatureCollection", features: [] };
+}
+
+function isGeospatialFeature(
+  feature: MapGeoJSONFeature,
+): feature is MapGeoJSONFeature & { properties: EventProperties } {
+  return typeof feature.properties?.eventId === "string";
+}
+
+function isIncidentFeature(
+  feature: MapGeoJSONFeature,
+): feature is MapGeoJSONFeature & { properties: IncidentProperties } {
+  return typeof feature.properties?.incidentId === "string";
+}
+
+function severityToBand(severity: import("../disasterEvents").EventSeverity): "critical" | "high" | "moderate" | "low" | "unknown" {
+  return severity.band;
+}
+
 export function RescueMap({
   incidents,
   events,
+  satelliteExtents = [],
   selectedIncidentId,
   selectedEventId,
   eventsState,
@@ -73,14 +222,18 @@ export function RescueMap({
   onToggleLayer,
   onSelectIncident,
   onSelectEvent,
+  isDrawerOpen,
+  onToggleDrawer,
 }: RescueMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<import("maplibre-gl").Map | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [center, setCenter] = useState<ViewState>(() =>
+  const [center, setCenter] = useState<{ latitude: number; longitude: number; zoom: number }>(() =>
     fitView(null, 1200, 600),
   );
   const [dragging, setDragging] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [selectedSatelliteExtent, setSelectedSatelliteExtent] = useState<SatelliteExtentFeature | null>(null);
   const [openClusterKey, setOpenClusterKey] = useState<string | null>(null);
   const [tileErrors, setTileErrors] = useState(0);
   const dragRef = useRef<{
@@ -97,7 +250,7 @@ export function RescueMap({
     () =>
       incidents
         .map((incident) => incidentCoordinates(incident))
-        .filter((point): point is Coordinates => point !== null),
+        .filter((point): point is { latitude: number; longitude: number } => point !== null),
     [incidents],
   );
 
@@ -255,6 +408,21 @@ export function RescueMap({
     return { left, top };
   }
 
+  function polygonPointsToSvg(ring: number[][]): string | null {
+    if (!ring || ring.length < 3) return null;
+    const pts: string[] = [];
+    for (const pt of ring) {
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const lon = pt[0];
+      const lat = pt[1];
+      const projected = projectMercator(lat, lon, center.zoom);
+      const left = projected.x - originX;
+      const top = projected.y - originY;
+      pts.push(`${left.toFixed(1)},${top.toFixed(1)}`);
+    }
+    return pts.length >= 3 ? pts.join(" ") : null;
+  }
+
   const clusters = useMemo(
     () => clusterPoints(eventPoints, center.zoom, CLUSTER_CELL_PX),
     [eventPoints, center.zoom],
@@ -278,14 +446,11 @@ export function RescueMap({
             position: { left: number; top: number };
           } => item !== null,
         ),
-    // screenPoint depends on the current view and measured size.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [clusters, center.latitude, center.longitude, center.zoom, size.width, size.height],
   );
 
   const openCluster =
-    clusterMarkers.find((item) => item.cluster.key === openClusterKey)?.cluster ??
-    null;
+    clusterMarkers.find((item) => item.cluster.key === openClusterKey)?.cluster ?? null;
 
   const clusterModalEvents = openCluster
     ? prioritizeOfficialEvents(openCluster.items.map((item) => item.event)).slice(
@@ -357,11 +522,10 @@ export function RescueMap({
 
       <div className="map-top-left">
         <span className="map-mode-chip">
-          <Icon name="map" size={14} /> GLOBAL DISASTER MAP
+          <Icon name="map" size={13} /> WGS84 GEOSPATIAL HUD
         </span>
         <span className="map-coordinates">
-          {center.latitude.toFixed(4)}, {center.longitude.toFixed(4)} · z
-          {center.zoom}
+          {center.latitude.toFixed(4)}, {center.longitude.toFixed(4)} · z{center.zoom}
         </span>
       </div>
 
@@ -411,6 +575,17 @@ export function RescueMap({
         >
           <Icon name="layers" size={16} />
         </button>
+        {onToggleDrawer && (
+          <button
+            type="button"
+            aria-label={isDrawerOpen ? "Collapse drawer" : "Expand drawer"}
+            title={isDrawerOpen ? "Collapse drawer (Expand map to full width)" : "Expand contextual drawer"}
+            className={isDrawerOpen ? "active" : ""}
+            onClick={onToggleDrawer}
+          >
+            <Icon name="sidebar" size={16} />
+          </button>
+        )}
       </div>
 
       {layersOpen && (
@@ -431,13 +606,15 @@ export function RescueMap({
           {MAP_LAYERS.map((layer) => {
             const available =
               layer.available &&
-              (layer.id === "incidents" || layer.id === "events");
+              (layer.id === "incidents" || layer.id === "events" || layer.id === "satellite");
             const checked =
               layer.id === "incidents"
                 ? visibleLayers.incidents
                 : layer.id === "events"
-                  ? visibleLayers.events
-                  : false;
+                ? visibleLayers.events
+                : layer.id === "satellite"
+                ? visibleLayers.satellite
+                : false;
             return (
               <div
                 className={"layer-row " + (available ? "" : "unavailable")}
@@ -455,7 +632,7 @@ export function RescueMap({
                     checked={checked}
                     aria-label={"Toggle " + layer.label}
                     onChange={() =>
-                      onToggleLayer(layer.id as "incidents" | "events")
+                      onToggleLayer(layer.id as "incidents" | "events" | "satellite")
                     }
                   />
                 ) : (
@@ -468,6 +645,65 @@ export function RescueMap({
       )}
 
       <div className="map-markers">
+        {/* Satellite flood / water extent polygons */}
+        {visibleLayers.satellite && satelliteExtents.length > 0 && (
+          <svg
+            className="map-satellite-svg"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              pointerEvents: "none",
+              zIndex: 1,
+            }}
+            aria-label="Satellite flood extent overlays"
+          >
+            {satelliteExtents.map((ext) => {
+              const geom = ext.geometry;
+              if (!geom) return null;
+              const rings: number[][][] =
+                geom.type === "Polygon"
+                  ? (geom.coordinates as unknown as number[][][])
+                  : geom.type === "MultiPolygon"
+                  ? (geom.coordinates as unknown as number[][][][]).map((p) => p[0])
+                  : [];
+
+              const category =
+                ext.properties.satellite_evidence?.evidence_category ??
+                "surface_water_observation";
+              const isChange = category === "potential_flood_change";
+              const strokeColor = isChange ? "#e07a5f" : "#4fa8d1";
+              const fillColor = isChange
+                ? "rgba(224, 122, 95, 0.35)"
+                : "rgba(79, 168, 209, 0.28)";
+
+              return rings.map((ring, rIdx) => {
+                const ptsStr = polygonPointsToSvg(ring);
+                if (!ptsStr) return null;
+                return (
+                  <polygon
+                    key={`${ext.id}-ring-${rIdx}`}
+                    points={ptsStr}
+                    fill={fillColor}
+                    stroke={strokeColor}
+                    strokeWidth="2"
+                    strokeDasharray={isChange ? undefined : "5 3"}
+                    style={{ pointerEvents: "auto", cursor: "pointer" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedSatelliteExtent(ext);
+                    }}
+                  >
+                    <title>{`${ext.properties.title} (${ext.properties.satellite_evidence?.area_km2 ?? "N/A"} km²)`}</title>
+                  </polygon>
+                );
+              });
+            })}
+          </svg>
+        )}
+
         {visibleLayers.incidents &&
           incidents.map((incident) => {
             const point = incidentCoordinates(incident);
@@ -654,7 +890,117 @@ export function RescueMap({
         <span>
           <i className="legend-cluster" /> Cluster count
         </span>
+        <span>
+          <i style={{ display: "inline-block", width: 10, height: 10, background: "rgba(79, 168, 209, 0.4)", border: "1.5px dashed #4fa8d1", verticalAlign: "middle", marginRight: 4 }} /> Surface Water
+        </span>
+        <span>
+          <i style={{ display: "inline-block", width: 10, height: 10, background: "rgba(224, 122, 95, 0.4)", border: "1.5px solid #e07a5f", verticalAlign: "middle", marginRight: 4 }} /> Flood Change
+        </span>
       </div>
+
+      {selectedSatelliteExtent && (
+        <div
+          className="satellite-extent-popup-card"
+          style={{
+            position: "absolute",
+            bottom: 50,
+            left: 20,
+            zIndex: 10,
+            maxWidth: 380,
+            background: "rgba(18, 24, 38, 0.95)",
+            border: "1px solid rgba(79, 168, 209, 0.4)",
+            borderRadius: 8,
+            padding: "14px 16px",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            backdropFilter: "blur(8px)",
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+            <div>
+              <span
+                style={{
+                  display: "inline-block",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.5px",
+                  padding: "2px 6px",
+                  borderRadius: 4,
+                  background:
+                    selectedSatelliteExtent.properties.satellite_evidence?.evidence_category === "potential_flood_change"
+                      ? "rgba(224, 122, 95, 0.2)"
+                      : "rgba(79, 168, 209, 0.2)",
+                  color:
+                    selectedSatelliteExtent.properties.satellite_evidence?.evidence_category === "potential_flood_change"
+                      ? "#e07a5f"
+                      : "#4fa8d1",
+                  border: `1px solid ${
+                    selectedSatelliteExtent.properties.satellite_evidence?.evidence_category === "potential_flood_change"
+                      ? "#e07a5f"
+                      : "#4fa8d1"
+                  }`,
+                }}
+              >
+                {selectedSatelliteExtent.properties.satellite_evidence?.evidence_category === "potential_flood_change"
+                  ? "POTENTIAL FLOOD CHANGE"
+                  : "SURFACE WATER OBSERVATION"}
+              </span>
+              <h4 style={{ margin: "6px 0 2px 0", fontSize: 13, color: "#fff" }}>
+                {selectedSatelliteExtent.properties.title}
+              </h4>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedSatelliteExtent(null)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#8f9eb0",
+                cursor: "pointer",
+                padding: 4,
+              }}
+              aria-label="Close extent details"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <p style={{ margin: "0 0 8px 0", fontSize: 11, color: "#a0aec0", lineHeight: 1.4 }}>
+            {selectedSatelliteExtent.properties.uncertainty_note}
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 8px", fontSize: 11, borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 6 }}>
+            <div>
+              <span style={{ color: "#718096" }}>Sensor: </span>
+              <strong style={{ color: "#cbd5e0" }}>
+                {selectedSatelliteExtent.properties.satellite_evidence?.mission ?? "Sentinel"}{" "}
+                ({selectedSatelliteExtent.properties.satellite_evidence?.sensor ?? "SAR/MSI"})
+              </strong>
+            </div>
+            <div>
+              <span style={{ color: "#718096" }}>Extent Area: </span>
+              <strong style={{ color: "#cbd5e0" }}>
+                {selectedSatelliteExtent.properties.satellite_evidence?.area_km2
+                  ? `${selectedSatelliteExtent.properties.satellite_evidence.area_km2.toFixed(1)} km²`
+                  : "N/A"}
+              </strong>
+            </div>
+            <div>
+              <span style={{ color: "#718096" }}>Baseline Status: </span>
+              <strong style={{ color: "#cbd5e0" }}>
+                {selectedSatelliteExtent.properties.satellite_evidence?.baseline_status ?? "unavailable"}
+              </strong>
+            </div>
+            <div>
+              <span style={{ color: "#718096" }}>Cloud Mask: </span>
+              <strong style={{ color: "#cbd5e0" }}>
+                {selectedSatelliteExtent.properties.satellite_evidence?.scl_status ?? "N/A"}
+              </strong>
+            </div>
+          </div>
+          <div style={{ marginTop: 8, fontSize: 10, color: "#cbd5e0", background: "rgba(255,255,255,0.04)", padding: "4px 8px", borderRadius: 4 }}>
+            <em>Notice: Satellite surface water extent does not automatically verify citizen reports or confirm flooded dwellings. Field verification required.</em>
+          </div>
+        </div>
+      )}
 
       <div className="map-footer">
         <span>
@@ -702,7 +1048,7 @@ export function RescueMap({
   );
 }
 
-function boundsOfPoints(points: Coordinates[]) {
+function boundsOfPoints(points: { latitude: number; longitude: number }[]) {
   if (points.length === 0) return null;
   let minLat = 90;
   let minLon = 180;

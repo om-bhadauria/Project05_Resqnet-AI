@@ -62,14 +62,20 @@ def get_satellite_service(
 def get_satellite_retrieval(
     request: Request,
     session: Session = Depends(get_session),
+    service: SatelliteService = Depends(get_satellite_service),
 ) -> SatelliteRetrievalService:
     settings: Settings = request.app.state.settings
+    # Allow tests or app startup to override the transport via app.state.satellite_download_transport
+    if hasattr(request.app.state, "satellite_download_transport"):
+        transport = request.app.state.satellite_download_transport
+    else:
+        transport = service.download_transport
     return SatelliteRetrievalService(
         session,
         settings=settings,
         storage=request.app.state.storage_service,
         downloads=request.app.state.satellite_download_manager,
-        transport=request.app.state.satellite_download_transport,
+        transport=transport,
     )
 
 

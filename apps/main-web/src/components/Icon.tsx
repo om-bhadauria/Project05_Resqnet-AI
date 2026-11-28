@@ -210,6 +210,18 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6" />
     </>
   ),
+  key: (
+    <>
+      <circle cx="8" cy="15.5" r="4" />
+      <path d="m11 12.5 8.5-8.5M16.5 7l2.5 2.5M14 9.5l2.5 2.5" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M14.5 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h8.5" />
+      <path d="M15 8.5 18.5 12 15 15.5M9.5 12h8.5" />
+    </>
+  ),
 };
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {

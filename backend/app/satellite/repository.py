@@ -197,6 +197,7 @@ class SatelliteRepository:
                     online=product.online,
                     cloud_cover_percent=product.cloud_cover_percent,
                     provider_metadata=product.metadata,
+                    asset_metadata=self._serialize_assets(product.assets),
                 )
                 self.session.add(record)
                 self.session.flush()
@@ -759,6 +760,7 @@ class SatelliteRepository:
             "online": product.online,
             "cloud_cover_percent": product.cloud_cover_percent,
             "provider_metadata": product.metadata,
+            "asset_metadata": self._serialize_assets(product.assets),
             "footprint": product.footprint,
             "bbox_west": product.bbox[0],
             "bbox_south": product.bbox[1],
@@ -776,6 +778,29 @@ class SatelliteRepository:
         if changed:
             record.updated_at = now
         return changed
+
+    def _serialize_assets(self, assets: tuple[ProviderAsset, ...]) -> dict:
+        """Serialize ProviderAsset tuple to JSON-compatible dict."""
+        return {
+            "assets": [
+                {
+                    "name": asset.name,
+                    "href": asset.href,
+                    "media_type": asset.media_type,
+                    "roles": list(asset.roles),
+                    "size_bytes": asset.size_bytes,
+                    "checksum": asset.checksum,
+                    "checksum_algorithm": asset.checksum_algorithm,
+                    "requires_signing": asset.requires_signing,
+                    "expires_at": asset.expires_at.isoformat() if asset.expires_at else None,
+                    "title": asset.title,
+                    "description": asset.description,
+                    "asset_type": asset.asset_type,
+                    "access_state": asset.access_state,
+                }
+                for asset in assets
+            ]
+        }
 
     def record_audit(
         self,

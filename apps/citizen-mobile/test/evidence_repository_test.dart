@@ -54,6 +54,16 @@ class _EvidenceTransport implements ApiTransport {
   }
 
   @override
+  Future<ApiResponse> putJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Object body,
+    required Duration timeout,
+  }) {
+    throw StateError("Evidence upload never uses putJson.");
+  }
+
+  @override
   Future<ApiResponse> postBytes({
     required Uri uri,
     required Map<String, String> headers,

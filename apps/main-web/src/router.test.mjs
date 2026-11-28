@@ -29,9 +29,15 @@ test("paths without a leading slash are normalised", () => {
 });
 
 test("unknown routes are marked as unknown rather than silently remapped", () => {
+  const route = router.parseHash("#/unknown-route");
+  assert.equal(route.path, "/unknown-route");
+  assert.equal(route.isKnown, false);
+});
+
+test("satellite route is parsed as a known route", () => {
   const route = router.parseHash("#/satellite");
   assert.equal(route.path, "/satellite");
-  assert.equal(route.isKnown, false);
+  assert.equal(route.isKnown, true);
 });
 
 test("toHref round-trips a path and optional query", () => {
@@ -77,6 +83,10 @@ test("document titles are page-specific", () => {
   assert.equal(
     router.documentTitle("/risk"),
     "AI Risk Analysis · RESQNET-AI",
+  );
+  assert.equal(
+    router.documentTitle("/satellite"),
+    "Satellite Intelligence · RESQNET-AI",
   );
   assert.equal(
     router.documentTitle("/not-a-page"),

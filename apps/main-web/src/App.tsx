@@ -100,6 +100,21 @@ interface RiskAssessmentFeature {
     method_version: string;
     uncertainty_note: string;
     is_demo: boolean;
+    satellite_evidence?: {
+      product_id?: string | null;
+      mission?: string | null;
+      sensor?: string | null;
+      area_km2: number;
+      evidence_category: string;
+      baseline_status?: string | null;
+      scl_status?: string | null;
+      valid_coverage_percent?: number | null;
+      confidence: string;
+      observed_at?: string | null;
+      limitations: string[];
+      storage_sha256?: string | null;
+      source: string;
+    } | null;
   };
 }
 
@@ -1373,7 +1388,7 @@ export default function App() {
                   }}
                 />
 
-                {/* Step 4: Synthetic Flood Risk Polygons */}
+                {/* Step 4: Synthetic Flood Risk Polygons & Satellite Extents */}
                 {showRiskLayer &&
                   riskZones.map((zone) => {
                     // GeoJSON coordinates are [lon, lat]; Leaflet Polygon takes [lat, lon]
@@ -1383,31 +1398,56 @@ export default function App() {
                         lon,
                       ]);
                     const colors = riskColors[zone.properties.risk_level];
+                    const isSatellite =
+                      zone.properties.source === "satellite_observation" ||
+                      Boolean(zone.properties.satellite_evidence);
+                    const satEv = zone.properties.satellite_evidence;
+                    const isChange =
+                      satEv?.evidence_category === "potential_flood_change";
+                    const badgeLabel = isSatellite
+                      ? isChange
+                        ? "POTENTIAL FLOOD CHANGE"
+                        : "SATELLITE WATER EXTENT"
+                      : "SIMULATED RISK POLYGON";
+                    const strokeColor = isSatellite
+                      ? isChange
+                        ? "#e07a5f"
+                        : "#4fa8d1"
+                      : colors.stroke;
+                    const fillColor = isSatellite
+                      ? isChange
+                        ? "#e07a5f"
+                        : "#4fa8d1"
+                      : colors.fill;
+                    const fillOpacity = isSatellite
+                      ? isChange
+                        ? 0.35
+                        : 0.28
+                      : colors.opacity;
 
                     return (
                       <Polygon
                         key={zone.id}
                         positions={positions}
                         pathOptions={{
-                          color: colors.stroke,
-                          fillColor: colors.fill,
-                          fillOpacity: colors.opacity,
+                          color: strokeColor,
+                          fillColor: fillColor,
+                          fillOpacity: fillOpacity,
                           weight: 2,
-                          dashArray: "4 5",
+                          dashArray: isChange ? undefined : "4 5",
                         }}
                       >
                         <Tooltip sticky direction="top" opacity={0.95}>
                           <div className="risk-tooltip">
                             <span className="risk-tooltip-badge">
-                              SIMULATED RISK POLYGON
+                              {badgeLabel}
                             </span>
                             <strong>{zone.properties.title}</strong>
                             <div>
                               Level: {zone.properties.risk_level.toUpperCase()} ·
-                              Est. Depth:{" "}
-                              {zone.properties.depth_estimate_cm
-                                ? `${zone.properties.depth_estimate_cm} cm`
-                                : "N/A"}
+                              {isSatellite && satEv?.area_km2
+                                ? ` Extent Area: ${satEv.area_km2.toFixed(1)} km²`
+                                : ` Est. Depth: ${zone.properties.depth_estimate_cm ? `${zone.properties.depth_estimate_cm} cm` : "N/A"}`}
                             </div>
                           </div>
                         </Tooltip>
@@ -1423,8 +1463,17 @@ export default function App() {
                                 {zone.properties.risk_level.toUpperCase()} RISK
                                 ZONE
                               </span>
-                              <span className="popup-demo-chip simulation">
-                                SIMULATED DATA
+                              <span
+                                className={
+                                  "popup-demo-chip " +
+                                  (isSatellite && !zone.properties.is_demo
+                                    ? "operational"
+                                    : "simulation")
+                                }
+                              >
+                                {isSatellite && !zone.properties.is_demo
+                                  ? "SATELLITE EVIDENCE"
+                                  : "SIMULATED DATA"}
                               </span>
                             </div>
 
@@ -1437,20 +1486,53 @@ export default function App() {
                             </p>
 
                             <div className="popup-grid">
-                              <div>
-                                <span>Estimated Depth</span>
-                                <strong>
-                                  {zone.properties.depth_estimate_cm
-                                    ? `${zone.properties.depth_estimate_cm} cm`
-                                    : "N/A"}
-                                </strong>
-                              </div>
-                              <div>
-                                <span>Confidence</span>
-                                <strong>
-                                  {zone.properties.confidence.toUpperCase()}
-                                </strong>
-                              </div>
+                              {isSatellite ? (
+                                <>
+                                  <div>
+                                    <span>Sensor</span>
+                                    <strong>
+                                      {satEv?.sensor ?? "SAR/MSI"}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Extent Area</span>
+                                    <strong>
+                                      {satEv?.area_km2
+                                        ? `${satEv.area_km2.toFixed(1)} km²`
+                                        : "N/A"}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Baseline Status</span>
+                                    <strong>
+                                      {satEv?.baseline_status ?? "unavailable"}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Cloud Mask</span>
+                                    <strong>
+                                      {satEv?.scl_status ?? "N/A"}
+                                    </strong>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div>
+                                    <span>Estimated Depth</span>
+                                    <strong>
+                                      {zone.properties.depth_estimate_cm
+                                        ? `${zone.properties.depth_estimate_cm} cm`
+                                        : "N/A"}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Confidence</span>
+                                    <strong>
+                                      {zone.properties.confidence.toUpperCase()}
+                                    </strong>
+                                  </div>
+                                </>
+                              )}
                               <div>
                                 <span>Freshness</span>
                                 <strong>
@@ -1470,11 +1552,23 @@ export default function App() {
                               <code>{zone.id}</code>
                             </div>
 
-                            <div className="popup-safety-disclaimer simulated">
-                              <strong>SIMULATED FLOOD RISK — DEMO DATA</strong>
+                            <div
+                              className={
+                                "popup-safety-disclaimer " +
+                                (isSatellite && !zone.properties.is_demo
+                                  ? "operational"
+                                  : "simulated")
+                              }
+                            >
+                              <strong>
+                                {isSatellite
+                                  ? isChange
+                                    ? "POTENTIAL FLOOD CHANGE — GROUND TRUTH REQUIRED"
+                                    : "SURFACE WATER OBSERVATION — BASELINE COMPARISON REQUIRED"
+                                  : "SIMULATED FLOOD RISK — DEMO DATA"}
+                              </strong>
                               <br />
-                              Lower assessed risk is not a safety guarantee. Not
-                              a real flood observation or validated prediction.
+                              {zone.properties.uncertainty_note}
                             </div>
                           </div>
                         </Popup>
@@ -1640,7 +1734,7 @@ export default function App() {
 
             <div className="legend-section">
               <span className="legend-title">
-                Simulated Flood Risk Zones (Polygons)
+                Flood Risk Zones &amp; Satellite Extents (Polygons)
               </span>
               <div className="legend-items">
                 <span className="legend-item">
@@ -1651,6 +1745,12 @@ export default function App() {
                 </span>
                 <span className="legend-item">
                   <span className="zone-preview lower"></span> Lower Catchment (~10cm)
+                </span>
+                <span className="legend-item">
+                  <span className="zone-preview" style={{ background: "rgba(79, 168, 209, 0.35)", border: "1.5px dashed #4fa8d1" }}></span> Satellite Surface Water
+                </span>
+                <span className="legend-item">
+                  <span className="zone-preview" style={{ background: "rgba(224, 122, 95, 0.4)", border: "1.5px solid #e07a5f" }}></span> Satellite Flood Change
                 </span>
               </div>
             </div>

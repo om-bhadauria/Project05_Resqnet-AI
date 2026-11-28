@@ -1,14 +1,19 @@
 import { readError } from "./rescueState";
 import type {
+  AlertCreatePayload,
+  AlertDeliveriesData,
   BBox,
   DataSource,
   DisasterEvent,
   Envelope,
   EventListEnvelope,
+  GeoAlertItem,
   Incident,
+  IncidentSatelliteContext,
   LoginData,
   RefreshStatus,
   RescueTask,
+  SatelliteExtentFeature,
   Team,
   TimelineEvent,
 } from "./types";
@@ -296,4 +301,108 @@ export async function loadRefreshStatus(): Promise<RefreshStatus> {
     "/ingestion/refresh/status",
   );
   return payload.data;
+}
+
+export async function loadSatelliteExtents(bbox?: string): Promise<SatelliteExtentFeature[]> {
+  const query = bbox ? `?bbox=${encodeURIComponent(bbox)}` : "";
+  const response = await requestJson<Envelope<{ type: "FeatureCollection"; features: SatelliteExtentFeature[] }>>(
+    `/risk/assessments${query}`
+  );
+  return response.data.features;
+}
+
+export async function loadIncidentSatelliteEvidence(
+  token: string,
+  incidentId: string,
+): Promise<IncidentSatelliteContext> {
+  const response = await requestJson<Envelope<IncidentSatelliteContext>>(
+    `/incidents/${incidentId}/satellite-evidence`,
+    undefined,
+    token,
+  );
+  return response.data;
+}
+
+export async function loadAlerts(token?: string): Promise<GeoAlertItem[]> {
+  const payload = await requestJson<Envelope<GeoAlertItem[]>>(
+    "/alerts?limit=50",
+    undefined,
+    token,
+  );
+  return payload.data;
+}
+
+export async function createAlertDraft(
+  payload: AlertCreatePayload,
+  token: string,
+): Promise<GeoAlertItem> {
+  const response = await requestJson<Envelope<GeoAlertItem>>(
+    "/alerts",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    token,
+  );
+  return response.data;
+}
+
+export async function approveAlert(
+  alertId: string,
+  reason: string,
+  token: string,
+): Promise<GeoAlertItem> {
+  const response = await requestJson<Envelope<GeoAlertItem>>(
+    `/alerts/${alertId}/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
+    token,
+  );
+  return response.data;
+}
+
+export async function dispatchAlert(
+  alertId: string,
+  reason: string,
+  token: string,
+): Promise<AlertDeliveriesData> {
+  const response = await requestJson<Envelope<AlertDeliveriesData>>(
+    `/alerts/${alertId}/dispatch`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
+    token,
+  );
+  return response.data;
+}
+
+export async function loadAlertDeliveries(
+  alertId: string,
+  token: string,
+): Promise<AlertDeliveriesData> {
+  const response = await requestJson<Envelope<AlertDeliveriesData>>(
+    `/alerts/${alertId}/deliveries`,
+    undefined,
+    token,
+  );
+  return response.data;
+}
+
+export async function retryAlertDeliveries(
+  token: string,
+  alertId: string,
+  reason: string,
+): Promise<AlertDeliveriesData> {
+  const response = await requestJson<Envelope<AlertDeliveriesData>>(
+    `/alerts/${encodeURIComponent(alertId)}/retry`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
+    token,
+  );
+  return response.data;
 }

@@ -27,6 +27,7 @@ export default function EventRow({
     <button
       type="button"
       className={`rq-event-row${selected ? " is-selected" : ""}`}
+      data-hazard={event.hazard}
       aria-pressed={selected}
       onClick={() => onSelect(event.id)}
     >

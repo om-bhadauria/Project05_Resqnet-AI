@@ -24,9 +24,10 @@ router = APIRouter(prefix="/risk", tags=["risk assessment"])
 def list_risk_assessments(
     request: Request,
     bbox: str | None = None,
+    session: Session = Depends(get_session),
 ) -> RiskAssessmentEnvelope:
     bounds = parse_bbox(bbox)
-    data = get_risk_assessments(bounds)
+    data = get_risk_assessments(bounds, session=session)
     return RiskAssessmentEnvelope(
         data=data,
         meta=ResponseMeta(request_id=request.state.request_id),

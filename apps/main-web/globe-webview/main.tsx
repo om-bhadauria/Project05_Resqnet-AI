@@ -156,6 +156,38 @@ function GlobeApp({ transport }: { transport: GlobeTransport | null }) {
   );
 }
 
+function setupGlobalErrorTraps(transport: GlobeTransport | null) {
+  const reportError = (messageStr: string) => {
+    try {
+      transport?.send(
+        JSON.stringify({
+          type: "globe_error",
+          protocolVersion: 1,
+          payload: {
+            code: "renderer_failure",
+            message: messageStr.slice(0, 180),
+          },
+        }),
+      );
+    } catch {
+      // Channel send failed
+    }
+  };
+
+  window.addEventListener("error", (event) => {
+    const msg = event.error instanceof Error ? event.error.message : event.message;
+    console.error("[Globe Uncaught Error]", msg);
+    reportError(msg || "Uncaught script error");
+  });
+
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason =
+      event.reason instanceof Error ? event.reason.message : String(event.reason);
+    console.error("[Globe Unhandled Rejection]", reason);
+    reportError(reason || "Unhandled promise rejection");
+  });
+}
+
 function boot() {
   const root = document.getElementById("root");
   if (!root) {
@@ -165,6 +197,7 @@ function boot() {
     "hostOrigin",
   );
   const transport = createWindowTransport(window, hostOrigin);
+  setupGlobalErrorTraps(transport);
   createRoot(root).render(<GlobeApp transport={transport} />);
 }
 

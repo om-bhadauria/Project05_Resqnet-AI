@@ -31,7 +31,7 @@ import {
 } from "../lib/weather";
 import { buildMarkers } from "../lib/viewModel";
 import ConnectionPanel from "../components/ConnectionPanel";
-import GeospatialMap from "../components/GeospatialMap";
+import { SharedMap } from "@resqnet/web-geospatial";
 import Icon from "../components/Icon";
 import StatePanel from "../components/StatePanel";
 
@@ -450,7 +450,7 @@ export default function WeatherPage({
           ) : null}
 
           <div className="rq-weather-map">
-            <GeospatialMap
+            <SharedMap
               basemap="default"
               markers={markers}
               selectedId={selectedEventId}
@@ -460,6 +460,7 @@ export default function WeatherPage({
               resetToken={0}
               aoi={null}
               aoiCommand={null}
+              projection="mercator"
               initialCenter={
                 target
                   ? ([target.longitude, target.latitude] as [number, number])
@@ -467,8 +468,15 @@ export default function WeatherPage({
               }
               initialZoom={target ? 3.4 : 1.6}
               markerMinZoom={2}
+              showBuiltinControls={true}
+              incidents={[]}
+              selectedIncidentId={null}
+              riskZones={[]}
               onSelect={handleMapSelect}
+              onSelectIncident={NOOP}
               onLocationPick={handleMapPick}
+              onReady={NOOP}
+              onFailure={NOOP}
               onViewport={handleViewport}
               onCursor={handleCursor}
               onAoiChange={NOOP}

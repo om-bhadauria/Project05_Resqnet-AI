@@ -28,6 +28,7 @@ def seed_demo_data(session: Session, demo_password: str) -> None:
                 UserModel(id="40000000-0000-4000-8000-000000000001", organization_id=DEMO_ORGANIZATION_ID, email="citizen@demo.resqnet.local", password_hash=password_hash, role="citizen", is_active=True),
                 UserModel(id="40000000-0000-4000-8000-000000000002", organization_id=DEMO_ORGANIZATION_ID, email="verifier@demo.resqnet.local", password_hash=password_hash, role="verifier", is_active=True),
                 UserModel(id="40000000-0000-4000-8000-000000000003", organization_id=DEMO_ORGANIZATION_ID, email="operator@demo.resqnet.local", password_hash=password_hash, role="rescue_operator", is_active=True),
+                UserModel(id="40000000-0000-4000-8000-000000000004", organization_id=DEMO_ORGANIZATION_ID, email="coordinator@demo.resqnet.local", password_hash=password_hash, role="coordinator", is_active=True),
             ]
         )
     if session.scalar(select(RescueTeamModel.id).where(RescueTeamModel.organization_id == DEMO_ORGANIZATION_ID)) is None:

@@ -1,0 +1,13 @@
+# Android Release Keystore Configuration Example
+#
+# Generate a release keystore using keytool:
+# keytool -genkey -v -keystore release-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias resqnet-release
+#
+# Copy this file to `key.properties` (do not commit key.properties or .jks to git):
+# cp key.properties.example key.properties
+#
+# Fill in your secure keystore credentials:
+storePassword=CHANGE_ME_SECURE_STORE_PASSWORD
+keyPassword=CHANGE_ME_SECURE_KEY_PASSWORD
+keyAlias=resqnet-release
+storeFile=../release-keystore.jks

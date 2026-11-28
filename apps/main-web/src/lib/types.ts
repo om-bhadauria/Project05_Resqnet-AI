@@ -285,3 +285,8 @@ export interface WeatherContext {
   provenance: WeatherProvenance;
   limitations: string[];
 }
+
+export interface GeoJsonPolygon {
+  type: "Polygon";
+  coordinates: number[][][];
+}

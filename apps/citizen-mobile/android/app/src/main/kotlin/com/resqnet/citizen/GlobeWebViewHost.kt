@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.res.AssetManager
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -93,11 +94,17 @@ class GlobeWebViewHost(
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configure(view: WebView) {
+        // Explicitly guarantee hardware acceleration for WebGL / MapLibre 3D canvas backing store.
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         val settings = view.settings
         // JavaScript is required by the MapLibre renderer and is restricted to
         // the local document by the navigation policy below.
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         @Suppress("DEPRECATION")
@@ -135,6 +142,21 @@ class GlobeWebViewHost(
         ): WebResourceResponse? {
             val uri = request.url
             if (isGlobeOrigin(uri)) {
+                if (request.method.equals("OPTIONS", ignoreCase = true)) {
+                    return WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        204,
+                        "No Content",
+                        mapOf(
+                            "Cache-Control" to "no-cache",
+                            "Access-Control-Allow-Origin" to "*",
+                            "Access-Control-Allow-Methods" to "GET, HEAD, OPTIONS",
+                            "Access-Control-Allow-Headers" to "*",
+                        ),
+                        ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
                 return localResource(uri)
             }
             if (uri.scheme == "https" && uri.host == HOST) {
@@ -158,7 +180,7 @@ class GlobeWebViewHost(
             request: WebResourceRequest,
             error: WebResourceError,
         ) {
-            if (request.isForMainFrame) {
+            if (request.isForMainFrame || isGlobeOrigin(request.url)) {
                 report(
                     "load_error",
                     mapOf(
@@ -174,7 +196,7 @@ class GlobeWebViewHost(
             request: WebResourceRequest,
             errorResponse: WebResourceResponse,
         ) {
-            if (request.isForMainFrame) {
+            if (request.isForMainFrame || isGlobeOrigin(request.url)) {
                 report(
                     "http_error",
                     mapOf(
@@ -243,6 +265,9 @@ class GlobeWebViewHost(
                 mapOf(
                     "Cache-Control" to "no-cache",
                     "X-Content-Type-Options" to "nosniff",
+                    "Access-Control-Allow-Origin" to "*",
+                    "Access-Control-Allow-Methods" to "GET, HEAD, OPTIONS",
+                    "Access-Control-Allow-Headers" to "*",
                 ),
                 stream,
             )

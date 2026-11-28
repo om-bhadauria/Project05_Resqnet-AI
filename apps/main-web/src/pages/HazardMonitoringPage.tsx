@@ -38,7 +38,7 @@ import ConnectionPanel from "../components/ConnectionPanel";
 import EventDetail from "../components/EventDetail";
 import EventRow from "../components/EventRow";
 import EventUnavailable from "../components/EventUnavailable";
-import GeospatialMap from "../components/GeospatialMap";
+import { SharedMap } from "@resqnet/web-geospatial";
 import Icon from "../components/Icon";
 import StatePanel from "../components/StatePanel";
 
@@ -505,7 +505,7 @@ export default function HazardMonitoringPage({
           </span>
         </div>
         <div className="rq-intel-map">
-          <GeospatialMap
+          <SharedMap
             basemap="default"
             markers={markers}
             selectedId={selectedId}
@@ -515,10 +515,19 @@ export default function HazardMonitoringPage({
             resetToken={0}
             aoi={null}
             aoiCommand={null}
+            projection="mercator"
             initialCenter={[18, 8]}
             initialZoom={1.6}
             markerMinZoom={1}
+            showBuiltinControls={true}
+            incidents={[]}
+            selectedIncidentId={null}
+            riskZones={[]}
             onSelect={selectEvent}
+            onSelectIncident={NOOP}
+            onLocationPick={NOOP}
+            onReady={NOOP}
+            onFailure={NOOP}
             onViewport={NOOP}
             onCursor={NOOP}
             onAoiChange={NOOP}

@@ -77,12 +77,14 @@ export default function EventDetail({
   detailState = "idle",
   detailError = null,
   onRetry,
+  onNavigate,
 }: {
   event: DisasterEvent;
   onClose?: () => void;
   detailState?: "idle" | "loading" | "error";
   detailError?: string | null;
   onRetry?: () => void;
+  onNavigate?: (path: string) => void;
 }) {
   const primary = primarySource(event);
   const severity = event.source_severity ?? primary?.source_severity ?? null;
@@ -151,6 +153,19 @@ export default function EventDetail({
               Retry detail
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {onNavigate && event.location.latitude !== null && event.location.longitude !== null ? (
+        <div className="rq-detail-nav-action">
+          <button
+            type="button"
+            className="rq-detail-globe-btn"
+            onClick={() => onNavigate(`/?event=${encodeURIComponent(event.id)}`)}
+          >
+            <Icon name="map" size={14} />
+            <span>Focus on 3D Globe</span>
+          </button>
         </div>
       ) : null}
 

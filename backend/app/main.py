@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 import logging
 from uuid import uuid4
 
+import httpx
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,6 +62,7 @@ from app.satellite.repository import (
     SatelliteWorkflowError,
 )
 from app.satellite.retrieval import SatelliteRetrievalService
+from app.satellite.transport import CdseDownloadTransport
 from app.sources.repository import SourceNotFoundError
 from app.sources.schemas import InvalidSourceQueryError
 from app.storage.config import StorageConfig
@@ -138,12 +141,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 with app.state.database.transaction() as session:
                     seed_demo_data(session, app_settings.demo_password)
             try:
-                recovered = app.state.refresh_service.recover_interrupted()
+                recovered = app.state.refresh_service.initialize()
                 if recovered:
                     logger.info("Recovered %s interrupted refresh job(s)", recovered)
             except Exception as exc:
-                # A database created before migration 20261030_0004 must still
-                # boot. Refresh endpoints return a safe 503 until it is migrated.
+                # Missing refresh/lease schema must leave unrelated endpoints available.
                 logger.warning(
                     "Refresh job recovery skipped (%s)",
                     type(exc).__name__,
@@ -223,9 +225,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.satellite_download_manager = DownloadManager(
         max_concurrent=storage_config.max_concurrent_downloads
     )
-    # No download transport exists in Phase 3. The route fails closed before
-    # any network call, and tests inject a fake transport explicitly.
-    app.state.satellite_download_transport = None
+    # Download transport for satellite asset acquisition.
+    # Production deployments instantiate a CdseDownloadTransport when CDSE credentials
+    # and provider access are authorized. Without credentials or transport, downloads fail
+    # closed with "download_unavailable".
+    if (
+        app_settings.satellite_provider == "copernicus_cdse"
+        and app_settings.satellite_client_id.strip()
+        and app_settings.satellite_client_secret.strip()
+    ):
+        app.state.satellite_download_transport = CdseDownloadTransport(
+            client=httpx.Client(timeout=app_settings.satellite_timeout_seconds),
+            token_url=app_settings.satellite_token_url,
+            client_id=app_settings.satellite_client_id,
+            client_secret=app_settings.satellite_client_secret,
+            odata_url=app_settings.satellite_cdse_odata_url,
+            timeout_seconds=app_settings.satellite_cdse_download_timeout_seconds,
+            chunk_size=app_settings.satellite_cdse_chunk_size,
+            max_retries=app_settings.satellite_cdse_max_retries,
+        )
+    else:
+        app.state.satellite_download_transport = None
     # Satellite catalog access is read-only and optional. No credentials are
     # assumed and no request is made until an operator runs discovery. Phase 2A
     # ships no raster processor, so queued jobs are blocked explicitly.
@@ -284,11 +304,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.middleware("http")
-    async def add_request_id(request: Request, call_next):
+    async def add_request_id_and_security_headers(request: Request, call_next):
         request_id = str(uuid4())
         request.state.request_id = request_id
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if app_settings.is_production:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
     @app.exception_handler(TransactionCommitError)
@@ -692,6 +718,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             details,
         )
 
+    from app.api.routes.health import router as health_router
+    app.include_router(health_router)
     app.include_router(api_router, prefix="/api/v1")
     return app
 

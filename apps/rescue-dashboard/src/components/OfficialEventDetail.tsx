@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 interface OfficialEventDetailProps {
   event: DisasterEvent;
   onClose: () => void;
+  onInspectMap?: (event: DisasterEvent) => void;
 }
 
 function timestamp(value: string | null | undefined): string {
@@ -106,7 +107,11 @@ function SourceBlock({ source }: { source: EventSource }) {
   );
 }
 
-export function OfficialEventDetail({ event, onClose }: OfficialEventDetailProps) {
+export function OfficialEventDetail({
+  event,
+  onClose,
+  onInspectMap,
+}: OfficialEventDetailProps) {
   const severity = severityFor(event);
   const primary = primarySource(event);
   const hasCoordinates =
@@ -122,14 +127,27 @@ export function OfficialEventDetail({ event, onClose }: OfficialEventDetailProps
           <p className="eyebrow">SELECTED OFFICIAL SOURCE EVENT</p>
           <h3>{event.title}</h3>
         </div>
-        <button
-          type="button"
-          className="official-detail-close"
-          aria-label="Close official event details"
-          onClick={onClose}
-        >
-          <Icon name="close" size={15} />
-        </button>
+        <div className="official-detail-heading-actions">
+          {onInspectMap && (
+            <button
+              type="button"
+              className="icon-text-button official-map-action"
+              onClick={() => onInspectMap(event)}
+              title="Locate and focus this event on the Command Map"
+            >
+              <Icon name="map" size={13} />
+              <span>Inspect on Map</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="official-detail-close"
+            aria-label="Close official event details"
+            onClick={onClose}
+          >
+            <Icon name="close" size={15} />
+          </button>
+        </div>
       </div>
 
       <div className="official-detail-tags">

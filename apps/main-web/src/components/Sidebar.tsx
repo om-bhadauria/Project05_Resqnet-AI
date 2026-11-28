@@ -10,6 +10,9 @@ const COLLAPSE_KEY = "resqnet.sidebar.collapsed";
 export default function Sidebar({
   route,
   connection,
+  showcase,
+  operatorSignedIn,
+  operatorHref,
   navOpen,
   onNavigate,
   onModuleUnavailable,
@@ -17,6 +20,9 @@ export default function Sidebar({
 }: {
   route: string;
   connection: ConnectionMode;
+  showcase: boolean;
+  operatorSignedIn: boolean;
+  operatorHref: string;
   navOpen: boolean;
   onNavigate: (path: string) => void;
   onModuleUnavailable: (label: string) => void;
@@ -198,6 +204,31 @@ export default function Sidebar({
             <small>{status.mode === "online" ? "Live API" : "API status"}</small>
           </span>
         </div>
+        {!showcase ? (
+          <a
+            className="rq-side-operator"
+            href={toHref(operatorHref)}
+            title={
+              operatorSignedIn
+                ? "Operator session active — manage or end it"
+                : "Operator access — sign in to refresh provider feeds"
+            }
+            aria-current={route === "/operator" ? "page" : undefined}
+            onClick={(clickEvent) => {
+              clickEvent.preventDefault();
+              onNavigate(operatorHref);
+              onClose();
+            }}
+          >
+            <Icon name="key" size={15} />
+            <span className="rq-side-operator-text">
+              {operatorSignedIn ? "Operator session" : "Operator access"}
+            </span>
+            {operatorSignedIn ? (
+              <span className="rq-operator-entry-dot" aria-hidden="true" />
+            ) : null}
+          </a>
+        ) : null}
         <div className="rq-side-foot-row">
           <span className="rq-version">Phase 1C.1</span>
           <button

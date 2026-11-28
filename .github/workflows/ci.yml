@@ -1,0 +1,148 @@
+name: CI Platform Matrix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  backend-tests:
+    name: Backend Test Suite & DB Readiness (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install system geospatial libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gdal-bin \
+            libgdal-dev \
+            proj-bin \
+            libproj-dev \
+            libgeos-dev
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install rasterio==1.5.2 shapely==2.2.0 pyproj==3.8.0 scipy==1.18.1
+
+      - name: Verify Alembic Migration Lineage
+        run: |
+          cd backend
+          alembic upgrade head
+          alembic current
+          python -m app.core.db_check
+
+      - name: Run Backend Unit & Integration Tests
+        run: |
+          python -m pytest backend/tests -v
+
+  main-web:
+    name: Main Web Dashboard (Build & Test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: apps/main-web/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          cd apps/main-web
+          npm ci
+
+      - name: Run TypeScript check & Unit Tests
+        run: |
+          cd apps/main-web
+          npm run typecheck
+          npm test
+
+      - name: Run Production Build
+        run: |
+          cd apps/main-web
+          npm run build
+
+  rescue-dashboard:
+    name: Rescue Operations Dashboard (Build & Test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: apps/rescue-dashboard/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          cd apps/rescue-dashboard
+          npm ci
+
+      - name: Run TypeScript check & Unit Tests
+        run: |
+          cd apps/rescue-dashboard
+          npm run typecheck
+          npm test
+
+      - name: Run Production Build
+        run: |
+          cd apps/rescue-dashboard
+          npm run build
+
+  citizen-mobile:
+    name: Citizen Mobile (Flutter Analyze & Test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.8"
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd apps/citizen-mobile
+          flutter pub get
+
+      - name: Analyze Dart Code
+        run: |
+          cd apps/citizen-mobile
+          flutter analyze --no-fatal-infos
+
+      - name: Run Flutter Tests
+        run: |
+          cd apps/citizen-mobile
+          flutter test

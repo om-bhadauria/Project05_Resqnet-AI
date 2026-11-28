@@ -9,6 +9,7 @@ import "package:resqnet_citizen/models/report.dart";
 import "package:resqnet_citizen/services/camera_service.dart";
 import "package:resqnet_citizen/services/incident_evidence_repository.dart";
 import "package:resqnet_citizen/services/location_service.dart";
+import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 import "package:resqnet_citizen/shared/badges.dart";
 import "package:resqnet_citizen/shared/state_views.dart";
@@ -22,6 +23,7 @@ class IncidentReportScreen extends StatefulWidget {
     required this.cameraService,
     required this.evidenceRepository,
     required this.onViewStatus,
+    this.syncService,
     this.apiBaseUrl,
     this.pendingLocation,
   });
@@ -32,6 +34,7 @@ class IncidentReportScreen extends StatefulWidget {
   final CameraService cameraService;
   final IncidentEvidenceRepository evidenceRepository;
   final ValueChanged<String> onViewStatus;
+  final ReportSyncService? syncService;
   final String? apiBaseUrl;
 
   /// Set by the shell when the citizen confirms a point chosen on the globe.
@@ -82,6 +85,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   void initState() {
     super.initState();
     widget.pendingLocation?.addListener(_onPendingLocationChanged);
+    widget.syncService?.addListener(_onSyncChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onPendingLocationChanged();
     });
@@ -90,11 +94,18 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   @override
   void dispose() {
     widget.pendingLocation?.removeListener(_onPendingLocationChanged);
+    widget.syncService?.removeListener(_onSyncChanged);
     _descriptionController.dispose();
     _locationController.dispose();
     _latitudeController.dispose();
     _longitudeController.dispose();
     super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _onPendingLocationChanged() {
@@ -505,6 +516,35 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
         }
         return;
       }
+      if (error.statusCode == null && widget.syncService != null) {
+        await widget.syncService!.enqueueForSync(
+          draft: ReportDraft(
+            category: _incidentType.apiValue,
+            description: _descriptionController.text.trim(),
+            locationText: _locationController.text.trim(),
+            latitude: latitude,
+            longitude: longitude,
+          ),
+          evidence: evidenceToUpload,
+          autoSync: false,
+        );
+        setState(() {
+          _feedbackIsError = false;
+          _feedbackIsWarning = true;
+          _feedbackMessage =
+              "Network unreachable. Report saved to offline queue with status: Pending synchronization. It will automatically submit once connectivity is restored.";
+          _descriptionController.clear();
+          _locationController.clear();
+          _latitudeController.clear();
+          _longitudeController.clear();
+          _locationNotice = null;
+          _acquiredLocation = null;
+          _locationError = null;
+          _evidence = null;
+          _canViewStatus = false;
+        });
+        return;
+      }
       setState(() {
         _feedbackIsError = true;
         _feedbackIsWarning = false;
@@ -517,6 +557,46 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
           _isSubmitting = false;
         });
       }
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final desc = _descriptionController.text.trim();
+    if (desc.isEmpty) {
+      setState(() {
+        _feedbackIsError = true;
+        _feedbackIsWarning = false;
+        _feedbackMessage = "Enter a description before saving a draft.";
+      });
+      return;
+    }
+    final latText = _latitudeController.text.trim();
+    final lonText = _longitudeController.text.trim();
+    double? latitude;
+    double? longitude;
+    if (latText.isNotEmpty && lonText.isNotEmpty) {
+      latitude = double.tryParse(latText);
+      longitude = double.tryParse(lonText);
+    }
+
+    final draft = ReportDraft(
+      category: _incidentType.apiValue,
+      description: desc,
+      locationText: _locationController.text.trim(),
+      latitude: latitude,
+      longitude: longitude,
+    );
+
+    if (widget.syncService != null) {
+      await widget.syncService!.saveDraft(
+        draft: draft,
+        evidence: _evidence,
+      );
+      setState(() {
+        _feedbackIsError = false;
+        _feedbackIsWarning = false;
+        _feedbackMessage = "Report draft saved locally with status: Draft.";
+      });
     }
   }
 
@@ -654,10 +734,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     final feedbackBackground = _feedbackIsError
         ? const Color(0x1AFF5B65)
         : _feedbackIsWarning
-        ? const Color(0x1AFFB84D)
+        ? const Color(0x1FE0A24E)
         : _isDemo
-        ? const Color(0x1AFFB84D)
-        : const Color(0x1A60D6FF);
+        ? const Color(0x1FE0A24E)
+        : const Color(0x1F68C4E2);
 
     return SafeArea(
       key: const Key("reportScreen"),
@@ -724,6 +804,46 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                 ),
               ),
             ],
+            if (!_isDemo &&
+                widget.syncService != null &&
+                widget.syncService!.pendingCount > 0) ...[
+              const SizedBox(height: 14),
+              Container(
+                key: const Key("offlineSyncQueueBanner"),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0x1FE0A24E),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF5A3E16)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.cloud_off, size: 20, color: Color(0xFFFFE2A8)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        "${widget.syncService!.pendingCount} report(s) pending synchronization",
+                        style: const TextStyle(
+                          color: Color(0xFFFFE2A8),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key("syncNowButton"),
+                      onPressed: widget.syncService!.isSyncing
+                          ? null
+                          : () => widget.syncService!.syncAll(),
+                      child: Text(
+                        widget.syncService!.isSyncing ? "Syncing…" : "Sync now",
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Form(
               key: _formKey,
@@ -733,6 +853,8 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                   DropdownButtonFormField<IncidentType>(
                     initialValue: _incidentType,
                     isExpanded: true,
+                    borderRadius: BorderRadius.circular(12),
+                    dropdownColor: AppColors.surfaceRaised,
                     decoration: const InputDecoration(
                       labelText: "Incident type",
                     ),
@@ -1054,6 +1176,16 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                           : "Submit report",
                     ),
                   ),
+                  if (!_isDemo && widget.syncService != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      key: const Key("saveDraftButton"),
+                      onPressed: _isSubmitting || _isLocating || _isCapturing
+                          ? null
+                          : _saveDraft,
+                      child: const Text("Save as draft"),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1063,18 +1195,29 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                 liveRegion: true,
                 child: Container(
                   key: const Key("reportFeedback"),
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     border: Border.all(color: feedbackColor),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     color: feedbackBackground,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x24000000),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         _feedbackMessage!,
-                        style: TextStyle(color: feedbackColor, height: 1.45),
+                        style: TextStyle(
+                          color: feedbackColor,
+                          height: 1.45,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       if (_isUploadingEvidence) ...[
                         const SizedBox(height: 10),

@@ -9,6 +9,7 @@ import {
   loadAllEvents,
   loadQueue as fetchQueue,
   loadRefreshStatus,
+  loadSatelliteExtents,
   loadSources,
   loadTasks as fetchTasks,
   loadTeams as fetchTeams,
@@ -37,11 +38,13 @@ import { Icon } from "./components/Icon";
 import { DemoBootScreen } from "./components/DemoBootScreen";
 import { GlobalEventFeed } from "./components/GlobalEventFeed";
 import { Intelligence } from "./components/Intelligence";
-import { KpiGrid } from "./components/KpiGrid";
+import { KpiGrid, type ExecutiveMetrics } from "./components/KpiGrid";
+import { OfficialEventDetail } from "./components/OfficialEventDetail";
 import { LoginScreen } from "./components/LoginScreen";
 import { OfficialEventPanel } from "./components/OfficialEventPanel";
 import { OperationsView } from "./components/OperationsView";
 import { RescueMap } from "./components/RescueMap";
+import { SelectedIncidentDrawerCard } from "./components/SelectedIncidentDrawerCard";
 import type {
   DataSource,
   DisasterEvent,
@@ -49,6 +52,7 @@ import type {
   LoginData,
   RefreshStatus,
   RescueTask,
+  SatelliteExtentFeature,
   Team,
   TimelineEvent,
   User,
@@ -130,7 +134,17 @@ export default function App() {
   const [visibleLayers, setVisibleLayers] = useState({
     incidents: true,
     events: true,
+    satellite: true,
   });
+  const [satelliteExtents, setSatelliteExtents] = useState<SatelliteExtentFeature[]>([]);
+
+  useEffect(() => {
+    loadSatelliteExtents()
+      .then((data) => setSatelliteExtents(data))
+      .catch(() => {});
+  }, []);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [activeDrawerTab, setActiveDrawerTab] = useState<"context" | "feed">("context");
 
   const selectedIncident =
     incidents.find((incident) => incident.id === selectedId) ?? null;
@@ -163,6 +177,70 @@ export default function App() {
       task.assigned_team_id !== null &&
       (task.status === "assigned" || task.status === "in_progress"),
   ).length;
+
+  const verifiedOrCorroboratedCount = useMemo(
+    () =>
+      incidents.filter(
+        (incident) =>
+          incident.verification_status === "verified" ||
+          incident.verification_status === "corroborated",
+      ).length,
+    [incidents],
+  );
+
+  const pendingVerificationCount = useMemo(
+    () =>
+      incidents.filter(
+        (incident) =>
+          incident.verification_status === "under_review" ||
+          incident.verification_status === "unverified",
+      ).length,
+    [incidents],
+  );
+
+  const activeIncidentsCount = useMemo(
+    () =>
+      incidents.filter(
+        (incident) =>
+          incident.observed_status === "active" &&
+          incident.verification_status !== "rejected",
+      ).length,
+    [incidents],
+  );
+
+  const executiveMetrics: ExecutiveMetrics = useMemo(
+    () => ({
+      activeIncidents: activeIncidentsCount,
+      verifiedIncidents: verifiedOrCorroboratedCount,
+      pendingIncidents: pendingVerificationCount,
+      activeTasks: tasksLoaded ? assignedTaskCount : null,
+      availableTeams: teamsLoaded
+        ? teams.filter((t) => t.availability === "available").length
+        : null,
+      connectionStatus:
+        eventsState === "loading"
+          ? "FEED SYNCING"
+          : eventsState === "error"
+            ? "FEED DEGRADED"
+            : PRODUCTION_BUILD
+              ? "API CONNECTED"
+              : "LOCAL API CONNECTED",
+      lastRefreshTime: eventsLoadedAt ? formatTime(eventsLoadedAt) : null,
+      isDemoSession: demoSession,
+    }),
+    [
+      activeIncidentsCount,
+      verifiedOrCorroboratedCount,
+      pendingVerificationCount,
+      tasksLoaded,
+      assignedTaskCount,
+      teamsLoaded,
+      teams,
+      eventsState,
+      eventsLoadedAt,
+      demoSession,
+    ],
+  );
 
   const endSession = useCallback((message: string | null) => {
     setToken(null);
@@ -333,9 +411,23 @@ export default function App() {
 
   const selectOfficialEvent = useCallback((event: DisasterEvent) => {
     setSelectedEventId(event.id);
+    setActiveDrawerTab("context");
+    setIsDrawerOpen(true);
+  }, []);
+
+  const inspectOfficialEventOnMap = useCallback((event: DisasterEvent) => {
+    setSelectedEventId(event.id);
+    setActiveDrawerTab("context");
+    setIsDrawerOpen(true);
     document
-      .getElementById("official-event-panel")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      .getElementById("geospatial-command")
+      ?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
+  const selectIncident = useCallback((id: string) => {
+    setSelectedId(id);
+    setActiveDrawerTab("context");
+    setIsDrawerOpen(true);
   }, []);
 
   const closeOfficialEvent = useCallback(() => {
@@ -807,164 +899,205 @@ export default function App() {
             </div>
           </section>
 
-          <section className="command-grid official-grid">
-            <section className="surface map-module" id="command-map">
-              <div className="module-heading compact">
-                <div>
-                  <p className="eyebrow">GLOBAL DISASTER MAP</p>
-                  <h2>Official events and operational incidents</h2>
-                  <p className="module-lede">
-                    Every loaded GDACS, NASA EONET and USGS event is plotted
-                    from its stored coordinates. Organization incidents use a
-                    separate marker layer and keep their own review lifecycle.
-                  </p>
-                </div>
-                <span className="map-status">
-                  <span className="status-dot" />{" "}
-                  {eventsState === "loading"
-                    ? "LOADING EVENT FEED"
-                    : eventsState === "error"
-                      ? "EVENT FEED DEGRADED"
-                      : PRODUCTION_BUILD
-                        ? "API CONNECTED"
-                        : "LOCAL API"}
-                </span>
-              </div>
+          {/* Region A: Executive Operations HUD */}
+          <KpiGrid
+            cards={kpis}
+            onAction={focusKpi}
+            executiveMetrics={executiveMetrics}
+          />
 
-              <RescueMap
-                incidents={incidents}
-                events={filteredEvents}
-                selectedIncidentId={selectedId}
-                selectedEventId={selectedEventId}
-                eventsState={eventsState}
-                eventsError={eventsError}
-                visibleLayers={visibleLayers}
-                onToggleLayer={(layer) =>
-                  setVisibleLayers((current) => ({
-                    ...current,
-                    [layer]: !current[layer],
-                  }))
-                }
-                onSelectIncident={setSelectedId}
-                onSelectEvent={selectOfficialEvent}
-              />
+          {queueError && (
+            <div className="inline-notice error">
+              <Icon name="warning" size={16} />
+              <span>{queueError}</span>
+              <button type="button" onClick={() => void loadQueue(token)}>
+                Retry queue
+              </button>
+            </div>
+          )}
 
-              {selectedIncident ? (
-                <div className="map-selection-bar">
-                  <div>
-                    <span className="eyebrow">SELECTED OPERATIONAL INCIDENT</span>
-                    <strong>{selectedIncident.location.label}</strong>
-                    <span>
-                      {displayLabel(selectedIncident.category)} ·{" "}
-                      {formatTime(selectedIncident.observed_at)} ·{" "}
-                      {formatCoordinates(selectedIncident.location)}
+          {/* Region B: Geospatial Command Map & Contextual Intelligence Drawer */}
+          <section className="geospatial-command-stage" id="command-map">
+            <div
+              className={`map-workspace-wrapper ${
+                isDrawerOpen ? "drawer-open" : "drawer-collapsed"
+              }`}
+            >
+              <div className="map-primary-stage">
+                <div className="map-stage-header">
+                  <div className="map-title-row">
+                    <span className="eyebrow">
+                      <span className="hud-live-dot" /> GEOSPATIAL COMMAND MAP
                     </span>
+                    <h2>Official Events &amp; Operational Incidents</h2>
                   </div>
-                  <div className="map-selection-tags">
-                    <span
-                      className={"risk-chip " + selectedIncident.estimated_risk}
-                    >
-                      {displayLabel(selectedIncident.estimated_risk)} risk
+                  <div className="map-stage-actions">
+                    <span className="map-status-pill">
+                      <span className="status-dot" />{" "}
+                      {eventsState === "loading"
+                        ? "LOADING EVENT FEED"
+                        : eventsState === "error"
+                          ? "EVENT FEED DEGRADED"
+                          : PRODUCTION_BUILD
+                            ? "API CONNECTED"
+                            : "LOCAL API CONNECTED"}
                     </span>
-                    <span
-                      className={
-                        "state-chip " + selectedIncident.verification_status
-                      }
-                    >
-                      {displayLabel(selectedIncident.verification_status)}
-                    </span>
-                    {selectedIncident.is_demo ? (
-                      <span className="record-chip demo">DEMO</span>
-                    ) : (
-                      <span className="record-chip operational">
-                        OPERATIONAL
-                      </span>
-                    )}
                     <button
                       type="button"
-                      className="intel-action"
-                      onClick={() => setView("operations")}
+                      className="drawer-toggle-btn"
+                      onClick={() => setIsDrawerOpen((open) => !open)}
+                      title={
+                        isDrawerOpen
+                          ? "Collapse drawer (Expand map to full width)"
+                          : "Expand contextual intelligence drawer"
+                      }
                     >
-                      Open operations <Icon name="chevron" size={14} />
+                      <Icon
+                        name={isDrawerOpen ? "chevron" : "sidebar"}
+                        size={14}
+                      />
+                      <span>
+                        {isDrawerOpen ? "Collapse Drawer" : "Context Drawer"}
+                      </span>
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="map-selection-bar empty">
-                  <span>
-                    No operational incident selected. Incident markers open the
-                    incident workflow; official event markers open provider
-                    details in the panel.
-                  </span>
-                </div>
-              )}
-            </section>
 
-            <OfficialEventPanel
-              allEvents={events}
-              filteredEvents={filteredEvents}
-              selectedEvent={selectedEvent}
-              sources={sources}
-              sourcesError={sourcesError}
-              refreshStatus={refreshStatus}
-              refreshStatusError={refreshStatusError}
-              loading={eventsState === "loading"}
-              error={eventsError}
-              total={eventsTotal}
-              loadedAt={eventsLoadedAt}
-              onSelectEvent={selectOfficialEvent}
-              onCloseEvent={closeOfficialEvent}
-              onRefresh={() => void refreshOfficial()}
-              onRetrySources={() => void refreshOfficial()}
-            />
+                <RescueMap
+                  incidents={incidents}
+                  events={filteredEvents}
+                  satelliteExtents={satelliteExtents}
+                  selectedIncidentId={selectedId}
+                  selectedEventId={selectedEventId}
+                  eventsState={eventsState}
+                  eventsError={eventsError}
+                  visibleLayers={visibleLayers}
+                  onToggleLayer={(layer) =>
+                    setVisibleLayers((current) => ({
+                      ...current,
+                      [layer]: !current[layer],
+                    }))
+                  }
+                  onSelectIncident={selectIncident}
+                  onSelectEvent={selectOfficialEvent}
+                  isDrawerOpen={isDrawerOpen}
+                  onToggleDrawer={() => setIsDrawerOpen((open) => !open)}
+                />
+              </div>
+
+              {isDrawerOpen && (
+                <aside
+                  className="contextual-side-drawer"
+                  id="contextual-drawer"
+                  aria-label="Contextual intelligence drawer"
+                >
+                  <div className="drawer-header">
+                    <div className="drawer-tabs">
+                      <button
+                        type="button"
+                        className={`drawer-tab ${
+                          activeDrawerTab === "context" ? "active" : ""
+                        }`}
+                        onClick={() => setActiveDrawerTab("context")}
+                        title="View details for selected incident or event"
+                      >
+                        <Icon name="target" size={13} />
+                        <span>
+                          {selectedIncident
+                            ? "Incident Detail"
+                            : selectedEvent
+                              ? "Event Detail"
+                              : "Selection Detail"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`drawer-tab ${
+                          activeDrawerTab === "feed" ? "active" : ""
+                        }`}
+                        onClick={() => setActiveDrawerTab("feed")}
+                        title="View official provider intelligence feed"
+                      >
+                        <Icon name="radio" size={13} />
+                        <span>Provider Feed</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="drawer-close-btn"
+                      onClick={() => setIsDrawerOpen(false)}
+                      aria-label="Close intelligence drawer"
+                      title="Collapse drawer to expand map to full width"
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  </div>
+
+                  <div className="drawer-content">
+                    {activeDrawerTab === "context" && selectedIncident ? (
+                      <SelectedIncidentDrawerCard
+                        incident={selectedIncident}
+                        token={token}
+                        onOpenOperations={() => setView("operations")}
+                        onDeselect={() => setSelectedId(null)}
+                      />
+                    ) : activeDrawerTab === "context" && selectedEvent ? (
+                      <OfficialEventDetail
+                        event={selectedEvent}
+                        onClose={() => {
+                          closeOfficialEvent();
+                          setActiveDrawerTab("feed");
+                        }}
+                        onInspectMap={inspectOfficialEventOnMap}
+                      />
+                    ) : (
+                      <OfficialEventPanel
+                        allEvents={events}
+                        filteredEvents={filteredEvents}
+                        selectedEvent={selectedEvent}
+                        sources={sources}
+                        sourcesError={sourcesError}
+                        refreshStatus={refreshStatus}
+                        refreshStatusError={refreshStatusError}
+                        loading={eventsState === "loading"}
+                        error={eventsError}
+                        total={eventsTotal}
+                        loadedAt={eventsLoadedAt}
+                        onSelectEvent={(event) => {
+                          selectOfficialEvent(event);
+                          setActiveDrawerTab("context");
+                        }}
+                        onCloseEvent={() => {
+                          closeOfficialEvent();
+                          setActiveDrawerTab("feed");
+                        }}
+                        onRefresh={() => void refreshOfficial()}
+                        onRetrySources={() => void refreshOfficial()}
+                      />
+                    )}
+                  </div>
+                </aside>
+              )}
+            </div>
           </section>
 
-          <GlobalEventFeed
-            allEvents={events}
-            filteredEvents={filteredEvents}
-            options={filterOptions}
-            filters={eventFilters}
-            state={eventsState}
-            error={eventsError}
-            warning={eventsWarning}
-            total={eventsTotal}
-            loadedAt={eventsLoadedAt}
-            selectedEventId={selectedEventId}
-            visibleCount={visibleEventCount}
-            onFiltersChange={setEventFilters}
-            onResetFilters={resetEventFilters}
-            onRefresh={() => void refreshOfficial()}
-            onSelectEvent={selectOfficialEvent}
-            onLoadMore={() => setVisibleEventCount((count) => count + 40)}
-          />
-
+          {/* Region C: Operational Incident Intelligence & Situational Awareness */}
           <section className="operational-section" id="operational-summary">
             <div className="module-heading operational-heading">
               <div>
-                <p className="eyebrow">RESQNET OPERATIONAL INCIDENTS</p>
-                <h2>Incident summary</h2>
+                <p className="eyebrow">OPERATIONAL INCIDENT INTELLIGENCE</p>
+                <h2>Situational Awareness &amp; Priority Triage</h2>
                 <p className="module-lede">
                   Organization-scoped incident records with independent
-                  verification, rescue-task and audit lifecycles. No official
-                  provider event is converted into an incident here.
+                  verification, rescue-task and audit lifecycles. Official
+                  provider events are public references and remain distinct from
+                  verified operational incidents.
                 </p>
               </div>
               <span className="state-chip neutral">
                 {incidents.length} organization records
               </span>
             </div>
-
-            <KpiGrid cards={kpis} onAction={focusKpi} />
-
-            {queueError && (
-              <div className="inline-notice error">
-                <Icon name="warning" size={16} />
-                <span>{queueError}</span>
-                <button type="button" onClick={() => void loadQueue(token)}>
-                  Retry queue
-                </button>
-              </div>
-            )}
 
             <section className="command-grid operations-grid">
               <Intelligence
@@ -974,12 +1107,18 @@ export default function App() {
                 teamsLoaded={teamsLoaded}
                 operationsError={operationsError}
                 isOperator={Boolean(isOperator)}
-                onSelectIncident={setSelectedId}
+                onSelectIncident={selectIncident}
                 onOpenOperations={() => setView("operations")}
               />
 
-              <aside className="ops-access-panel" aria-label="Incident operations access">
-                <article className="surface intel-card ops-access-card" id="operations-access">
+              <aside
+                className="ops-access-panel"
+                aria-label="Incident operations access"
+              >
+                <article
+                  className="surface intel-card ops-access-card"
+                  id="operations-access"
+                >
                   <div className="intel-heading">
                     <span className="intel-icon">
                       <Icon name="shield" size={16} />
@@ -1052,6 +1191,28 @@ export default function App() {
             </section>
           </section>
 
+          {/* Region E: Global Official Disaster Intelligence & Discovery Workspace */}
+          <GlobalEventFeed
+            allEvents={events}
+            filteredEvents={filteredEvents}
+            options={filterOptions}
+            filters={eventFilters}
+            state={eventsState}
+            error={eventsError}
+            warning={eventsWarning}
+            total={eventsTotal}
+            loadedAt={eventsLoadedAt}
+            selectedEventId={selectedEventId}
+            visibleCount={visibleEventCount}
+            sources={sources}
+            onFiltersChange={setEventFilters}
+            onResetFilters={() => setEventFilters(EMPTY_FILTERS)}
+            onRefresh={() => void refreshOfficial()}
+            onSelectEvent={selectOfficialEvent}
+            onLoadMore={() => setVisibleEventCount((count) => count + 40)}
+            onInspectOnMap={inspectOfficialEventOnMap}
+          />
+
           <section className="command-footnotes">
             <div>
               <Icon name="warning" size={15} />
@@ -1088,6 +1249,7 @@ export default function App() {
       ) : (
         <OperationsView
           sessionUser={sessionUser}
+          token={token}
           demoSession={demoSession}
           incidents={incidents}
           selectedIncident={selectedIncident}
@@ -1124,6 +1286,7 @@ export default function App() {
           }
           onRefresh={() => void refreshAll()}
           onSignOut={signOut}
+          onReturnToCommandMap={() => setView("command")}
         />
       )}
     </main>

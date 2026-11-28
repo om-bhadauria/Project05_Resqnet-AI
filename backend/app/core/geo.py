@@ -30,7 +30,6 @@ def parse_bbox(value: str | None) -> tuple[float, float, float, float] | None:
         and -180 <= max_longitude <= 180
         and -90 <= min_latitude <= 90
         and -90 <= max_latitude <= 90
-        and min_longitude <= max_longitude
         and min_latitude <= max_latitude
     ):
         raise ValueError("bbox coordinates are invalid or reversed.")

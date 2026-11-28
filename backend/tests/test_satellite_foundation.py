@@ -135,6 +135,11 @@ class StubCatalogProvider:
         end: datetime,
         collections: tuple[str, ...],
         limit: int,
+        cloud_cover_max: float | None = None,
+        tile_id: str | None = None,
+        polarisation: tuple[str, ...] | None = None,
+        orbit_direction: str | None = None,
+        relative_orbit: int | None = None,
     ) -> ProviderSearchResult:
         self.calls.append(
             {
@@ -143,6 +148,11 @@ class StubCatalogProvider:
                 "end": end,
                 "collections": collections,
                 "limit": limit,
+                "cloud_cover_max": cloud_cover_max,
+                "tile_id": tile_id,
+                "polarisation": polarisation,
+                "orbit_direction": orbit_direction,
+                "relative_orbit": relative_orbit,
             }
         )
         if self.error is not None:

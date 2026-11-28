@@ -174,6 +174,14 @@ class Settings:
     satellite_client_secret: str = field(default="", repr=False)
     satellite_timeout_seconds: float = 20.0
     satellite_max_results: int = 100
+    # CDSE download transport (Phase 4B Step 4). Requires valid OAuth credentials.
+    # The transport uses the CDSE OData API to download product assets.
+    satellite_cdse_odata_url: str = (
+        "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
+    )
+    satellite_cdse_download_timeout_seconds: float = 600.0
+    satellite_cdse_chunk_size: int = 1024 * 1024
+    satellite_cdse_max_retries: int = 3
     # ASF public catalog discovery (Phase 2B.2B). No credential is involved:
     # ASF download authentication is a separate, unimplemented capability.
     satellite_asf_catalog_url: str = (
@@ -184,6 +192,9 @@ class Settings:
     # discovery only: no SAS signing, asset access, or download is configured.
     satellite_mpc_catalog_url: str = (
         "https://planetarycomputer.microsoft.com/api/stac/v1"
+    )
+    satellite_mpc_sas_url: str = (
+        "https://planetarycomputer.microsoft.com/api/sas/v1/token"
     )
     satellite_mpc_timeout_seconds: float = 20.0
     # Two explicit operator decisions, separate from configuration
@@ -210,6 +221,15 @@ class Settings:
     storage_output_retention_days: int = 90
     storage_quarantine_retention_days: int = 30
     storage_trash_retention_days: int = 7
+    # Phase 7.3 GeoAlert & Notification System.
+    notifications_enabled: bool = False
+    notification_provider: str = "mock"  # "mock", "twilio", "fcm", "multi"
+    twilio_account_sid: str = field(default="", repr=False)
+    twilio_auth_token: str = field(default="", repr=False)
+    twilio_from_number: str = ""
+    fcm_project_id: str = ""
+    fcm_credentials_path: str = field(default="", repr=False)
+    rate_limit_alert_requests: int = 15
 
     @property
     def is_production(self) -> bool:
@@ -314,11 +334,33 @@ class Settings:
         ).strip()
         if not satellite_mpc_catalog_url:
             raise RuntimeError("RESQNET_MPC_CATALOG_URL must not be empty.")
+        satellite_mpc_sas_url = os.getenv(
+            "RESQNET_MPC_SAS_URL",
+            "https://planetarycomputer.microsoft.com/api/sas/v1/token",
+        ).strip() or "https://planetarycomputer.microsoft.com/api/sas/v1/token"
         satellite_mpc_timeout_seconds = float(
             os.getenv("RESQNET_MPC_TIMEOUT_SECONDS", "20")
         )
         if satellite_mpc_timeout_seconds <= 0:
             raise RuntimeError("RESQNET_MPC_TIMEOUT_SECONDS must be positive.")
+
+        satellite_cdse_odata_url = os.getenv(
+            "RESQNET_CDSE_ODATA_URL",
+            "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
+        ).strip()
+        if not satellite_cdse_odata_url:
+            raise RuntimeError("RESQNET_CDSE_ODATA_URL must not be empty.")
+        satellite_cdse_download_timeout_seconds = float(
+            os.getenv("RESQNET_CDSE_DOWNLOAD_TIMEOUT_SECONDS", "600")
+        )
+        if satellite_cdse_download_timeout_seconds <= 0:
+            raise RuntimeError("RESQNET_CDSE_DOWNLOAD_TIMEOUT_SECONDS must be positive.")
+        satellite_cdse_chunk_size = _env_int("RESQNET_CDSE_CHUNK_SIZE", 1024 * 1024, 1)
+        if satellite_cdse_chunk_size <= 0:
+            raise RuntimeError("RESQNET_CDSE_CHUNK_SIZE must be positive.")
+        satellite_cdse_max_retries = _env_int("RESQNET_CDSE_MAX_RETRIES", 3, 0)
+        if satellite_cdse_max_retries > 10:
+            raise RuntimeError("RESQNET_CDSE_MAX_RETRIES must be at most 10.")
 
         storage_enabled = _env_flag("RESQNET_STORAGE_ENABLED", True)
         storage_root = _storage_root_from_environment()
@@ -403,7 +445,12 @@ class Settings:
             satellite_asf_catalog_url=satellite_asf_catalog_url,
             satellite_asf_timeout_seconds=satellite_asf_timeout_seconds,
             satellite_mpc_catalog_url=satellite_mpc_catalog_url,
+            satellite_mpc_sas_url=satellite_mpc_sas_url,
             satellite_mpc_timeout_seconds=satellite_mpc_timeout_seconds,
+            satellite_cdse_odata_url=satellite_cdse_odata_url,
+            satellite_cdse_download_timeout_seconds=satellite_cdse_download_timeout_seconds,
+            satellite_cdse_chunk_size=satellite_cdse_chunk_size,
+            satellite_cdse_max_retries=satellite_cdse_max_retries,
             satellite_live_auth_authorized=_env_flag(
                 "RESQNET_SATELLITE_LIVE_AUTH_AUTHORIZED", False
             ),
@@ -441,4 +488,12 @@ class Settings:
             storage_trash_retention_days=_env_int(
                 "RESQNET_STORAGE_TRASH_RETENTION_DAYS", 7, 0
             ),
+            notifications_enabled=_env_flag("RESQNET_NOTIFICATIONS_ENABLED", False),
+            notification_provider=os.getenv("RESQNET_NOTIFICATION_PROVIDER", "mock").strip().lower(),
+            twilio_account_sid=os.getenv("RESQNET_TWILIO_ACCOUNT_SID", "").strip(),
+            twilio_auth_token=os.getenv("RESQNET_TWILIO_AUTH_TOKEN", "").strip(),
+            twilio_from_number=os.getenv("RESQNET_TWILIO_FROM_NUMBER", "").strip(),
+            fcm_project_id=os.getenv("RESQNET_FCM_PROJECT_ID", "").strip(),
+            fcm_credentials_path=os.getenv("RESQNET_FCM_CREDENTIALS_PATH", "").strip(),
+            rate_limit_alert_requests=_env_int("RESQNET_RATE_LIMIT_ALERT_REQUESTS", 15, 1),
         )

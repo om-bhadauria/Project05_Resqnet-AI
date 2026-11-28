@@ -18,7 +18,7 @@ built from the documented shape.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import math
 from typing import Mapping, Sequence
@@ -121,6 +121,8 @@ class AsfSearchFilters:
 class AsfCatalogProvider:
     """Read-only ASF Search API client for Sentinel-1 GRD discovery."""
 
+    provider_id: str = "asf"
+
     def __init__(
         self,
         *,
@@ -153,10 +155,25 @@ class AsfCatalogProvider:
         collections: tuple[str, ...],
         limit: int,
         filters: AsfSearchFilters | None = None,
+        polarisation: tuple[str, ...] | None = None,
+        orbit_direction: str | None = None,
+        relative_orbit: int | None = None,
+        absolute_orbit: int | None = None,
     ) -> ProviderSearchResult:
         _validate_search_inputs(bbox, start, end, collections, limit)
 
-        parameters = (filters or AsfSearchFilters()).query_parameters()
+        # Merge explicit filter parameters with the filters dataclass
+        effective_filters = filters or AsfSearchFilters()
+        if polarisation is not None:
+            effective_filters = replace(effective_filters, polarisation=polarisation)
+        if orbit_direction is not None:
+            effective_filters = replace(effective_filters, flight_direction=orbit_direction)
+        if relative_orbit is not None:
+            effective_filters = replace(effective_filters, relative_orbit=relative_orbit)
+        if absolute_orbit is not None:
+            effective_filters = replace(effective_filters, absolute_orbit=absolute_orbit)
+
+        parameters = effective_filters.query_parameters()
         parameters.extend(
             [
                 ("start", _asf_time(start)),

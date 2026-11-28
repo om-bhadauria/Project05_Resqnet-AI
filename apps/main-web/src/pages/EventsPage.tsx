@@ -11,6 +11,7 @@ import {
   eventsInView,
   filterEvents,
   hazardCounts,
+  isProviderSignalled,
   newestEventTimestamp,
   paginate,
   providerEventCounts,
@@ -23,6 +24,7 @@ import EventRow from "../components/EventRow";
 import EventUnavailable from "../components/EventUnavailable";
 import Icon from "../components/Icon";
 import StatePanel from "../components/StatePanel";
+import "../styles/events.css";
 
 const VIEW_LABELS: Record<EventView, string> = {
   current: "Current",
@@ -31,10 +33,21 @@ const VIEW_LABELS: Record<EventView, string> = {
 };
 
 const VIEW_NOTES: Record<EventView, string> = {
-  current: "Provider timestamp inside the freshness window.",
+  current: "Provider timestamp inside the active freshness window.",
   stale:
-    "Stale and unknown-freshness records. These are historical, not evidence of inactivity.",
-  all: "Every loaded record; freshness is shown on each row.",
+    "Stale and unknown-freshness records. These are historical context, not evidence of current inactivity.",
+  all: "Every loaded record in the snapshot; source freshness is highlighted on each row.",
+};
+
+const HAZARD_COLOR_MAP: Record<string, string> = {
+  earthquake: "var(--rq-hazard-earthquake, #e09f3e)",
+  flood: "var(--rq-hazard-flood, #3a86ff)",
+  wildfire: "var(--rq-hazard-wildfire, #e63946)",
+  cyclone: "var(--rq-hazard-cyclone, #a06cd5)",
+  storm: "var(--rq-hazard-storm, #4cc9f0)",
+  volcano: "var(--rq-hazard-volcano, #f77f00)",
+  drought: "var(--rq-hazard-drought, #d4a373)",
+  landslide: "var(--rq-hazard-landslide, #8338ec)",
 };
 
 export default function EventsPage({
@@ -168,17 +181,34 @@ export default function EventsPage({
     [viewFiltered, hazard, search, significantOnly, freshness],
   );
 
+  const highSeverityCount = useMemo(
+    () =>
+      data.events.filter(
+        (event) => isProviderSignalled(event) || Boolean(event.source_severity),
+      ).length,
+    [data.events],
+  );
+
+  const threatDistribution = useMemo(() => {
+    const total = data.events.length;
+    if (total === 0) return [];
+    return hazardFacet
+      .filter((h) => h.count > 0)
+      .map((h) => ({
+        hazard: h.hazard,
+        label: h.label,
+        count: h.count,
+        pct: Math.round((h.count / total) * 1000) / 10,
+        color: HAZARD_COLOR_MAP[h.hazard] ?? "var(--rq-accent, #68c4e2)",
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [hazardFacet, data.events.length]);
+
   const selectedFallback = data.events.find((event) => event.id === selectedId);
   const selectedEvent = detail.event ?? selectedFallback ?? null;
   const offline = data.connection === "offline";
   const loading = data.eventsState === "loading" && data.events.length === 0;
   const failed = data.eventsState === "error" && data.events.length === 0;
-  const filtersActive =
-    Boolean(search.trim()) ||
-    Boolean(hazard) ||
-    Boolean(providerId) ||
-    freshness !== "all" ||
-    significantOnly;
 
   useEffect(() => {
     if (!selectedId || window.innerWidth > 1100) {
@@ -221,27 +251,107 @@ export default function EventsPage({
   const providerOptions = providerEventCounts(data.events);
   const viewEmpty = viewFiltered.length === 0;
 
+  const activeFilterList = useMemo(() => {
+    const list: { key: string; label: string; onRemove: () => void }[] = [];
+    if (search.trim()) {
+      list.push({
+        key: "search",
+        label: `Search: "${search.trim()}"`,
+        onRemove: () => setSearch(""),
+      });
+    }
+    if (hazard) {
+      const def = definitions.find((d) => d.id === hazard);
+      list.push({
+        key: "hazard",
+        label: `Hazard: ${def?.label ?? hazard}`,
+        onRemove: () => setHazard(""),
+      });
+    }
+    if (providerId) {
+      const prov = providerOptions.find((p) => p.id === providerId);
+      list.push({
+        key: "provider",
+        label: `Provider: ${prov?.name ?? providerId}`,
+        onRemove: () => setProviderId(""),
+      });
+    }
+    if (freshness !== "all") {
+      list.push({
+        key: "freshness",
+        label: `Freshness: ${freshness}`,
+        onRemove: () => setFreshness("all"),
+      });
+    }
+    if (significantOnly) {
+      list.push({
+        key: "severe",
+        label: "Severe alerts only",
+        onRemove: () => setSignificantOnly(false),
+      });
+    }
+    return list;
+  }, [
+    search,
+    hazard,
+    providerId,
+    freshness,
+    significantOnly,
+    definitions,
+    providerOptions,
+  ]);
+
   return (
     <div className="rq-page rq-page--events">
-      <header className="rq-page-head">
-        <div>
-          <p className="rq-eyebrow">MONITORING &amp; INTELLIGENCE</p>
-          <h1>Disaster Events</h1>
-          <p className="rq-lede">
-            Provider records loaded into RESQNET, separated by freshness. A
-            provider status such as “ongoing” or “open” is shown as supplied and
-            is never converted into a RESQNET activity claim.
-          </p>
-        </div>
-        {data.mode === "live" ? (
-          <div className="rq-page-scope">
-            <Icon name="activity" size={15} />
-            <span>
-              Snapshot · {data.events.length} of{" "}
-              {data.eventsTotal.toLocaleString()} loaded
-            </span>
+      {/* 1. Intelligence Command Header */}
+      <header className="rq-events-header">
+        <div className="rq-events-header-top">
+          <div className="rq-events-title-wrap">
+            <div className="rq-events-eyebrow">
+              <span className="rq-events-beacon" />
+              <span>Operational Intelligence · Official Records</span>
+            </div>
+            <h1 className="rq-events-title">Disaster Records &amp; Events</h1>
+            <p className="rq-events-lede">
+              Official provider-reported hazard events synchronized into RESQNET, strictly categorized by source freshness. Provider status tags reflect original provider reporting and do not constitute independent RESQNET verification.
+            </p>
           </div>
-        ) : null}
+          <div className="rq-events-header-meta">
+            <div className="rq-events-status-card">
+              <Icon name="activity" size={16} />
+              <div className="rq-events-status-text">
+                <strong>
+                  {data.mode === "live" ? "Live Snapshot Sync" : "Showcase Environment"}
+                </strong>
+                <span>
+                  {data.events.length} of {data.eventsTotal.toLocaleString()} records loaded
+                  {newestEventTimestamp(data.events)
+                    ? ` · Updated ${formatRelativeTime(
+                        newestEventTimestamp(data.events),
+                        Date.now(),
+                      )}`
+                    : ""}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="rq-events-refresh-btn"
+              onClick={data.refresh}
+              disabled={data.eventsState === "loading"}
+              title="Refresh disaster events snapshot"
+            >
+              <Icon
+                name="refresh"
+                size={13}
+                className={
+                  data.eventsState === "loading" ? "rq-events-spin" : undefined
+                }
+              />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
       </header>
 
       {offline || data.mode === "showcase" ? (
@@ -255,8 +365,121 @@ export default function EventsPage({
 
       {!offline && data.mode === "live" && (
         <>
+          {/* 2. Ascend-Style 4-KPI Metric Strip */}
           <section
-            className="rq-view-tabs"
+            className="rq-events-kpis"
+            aria-label="Disaster intelligence metrics"
+          >
+            <div className="rq-events-kpi-card">
+              <div className="rq-events-kpi-head">
+                <span className="rq-events-kpi-label">Total Disaster Records</span>
+                <Icon name="database" size={14} />
+              </div>
+              <div className="rq-events-kpi-metric">
+                {data.eventsTotal.toLocaleString()}
+              </div>
+              <div className="rq-events-kpi-sub">
+                <span>{data.events.length} in client snapshot</span>
+                <span className="rq-events-kpi-tag rq-events-kpi-tag--info">
+                  Ingested
+                </span>
+              </div>
+            </div>
+
+            <div className="rq-events-kpi-card">
+              <div className="rq-events-kpi-head">
+                <span className="rq-events-kpi-label">Active Freshness Window</span>
+                <Icon name="activity" size={14} />
+              </div>
+              <div className="rq-events-kpi-metric rq-events-kpi-metric--highlight">
+                {summary.current.toLocaleString()}
+              </div>
+              <div className="rq-events-kpi-sub">
+                <span>Inside provider freshness window</span>
+                <span className="rq-events-kpi-tag rq-events-kpi-tag--good">
+                  Current
+                </span>
+              </div>
+            </div>
+
+            <div className="rq-events-kpi-card">
+              <div className="rq-events-kpi-head">
+                <span className="rq-events-kpi-label">Historical &amp; Stale</span>
+                <Icon name="clock" size={14} />
+              </div>
+              <div className="rq-events-kpi-metric">
+                {(summary.stale + summary.unknown).toLocaleString()}
+              </div>
+              <div className="rq-events-kpi-sub">
+                <span>
+                  {summary.stale} stale · {summary.unknown} unknown
+                </span>
+                <span className="rq-events-kpi-tag rq-events-kpi-tag--warn">
+                  Archive
+                </span>
+              </div>
+            </div>
+
+            <div className="rq-events-kpi-card">
+              <div className="rq-events-kpi-head">
+                <span className="rq-events-kpi-label">Provider-Signalled Alerts</span>
+                <Icon name="alert" size={14} />
+              </div>
+              <div className="rq-events-kpi-metric rq-events-kpi-metric--warn">
+                {highSeverityCount.toLocaleString()}
+              </div>
+              <div className="rq-events-kpi-sub">
+                <span>Official source severity flagged</span>
+                <span className="rq-events-kpi-tag rq-events-kpi-tag--warn">
+                  Severe
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Threat Distribution Strip */}
+          {threatDistribution.length > 0 ? (
+            <section
+              className="rq-events-threat-strip"
+              aria-label="Hazard category breakdown"
+            >
+              <div className="rq-events-threat-header">
+                <span className="rq-events-threat-title">
+                  Observed Hazard Distribution
+                </span>
+                <span className="rq-events-threat-note">
+                  Loaded snapshot ({data.events.length} records)
+                </span>
+              </div>
+              <div className="rq-events-threat-bar">
+                {threatDistribution.map((item) => (
+                  <div
+                    key={item.hazard}
+                    className="rq-events-threat-segment"
+                    style={{ width: `${item.pct}%`, backgroundColor: item.color }}
+                    title={`${item.label}: ${item.count} (${item.pct}%)`}
+                  />
+                ))}
+              </div>
+              <div className="rq-events-threat-legend">
+                {threatDistribution.map((item) => (
+                  <span key={item.hazard} className="rq-events-threat-pill">
+                    <span
+                      className="rq-events-threat-dot"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span>{item.label}</span>
+                    <strong>{item.count}</strong>
+                    <span style={{ opacity: 0.7 }}>({item.pct}%)</span>
+                  </span>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {/* 4. View Switcher Tabs (Ascend Segmented Control) */}
+          <section
+            className="rq-events-view-tabs"
             role="group"
             aria-label="Record freshness view"
           >
@@ -264,121 +487,218 @@ export default function EventsPage({
               <button
                 key={option}
                 type="button"
-                className={`rq-view-tab${view === option ? " is-active" : ""}`}
+                className={`rq-events-view-tab${view === option ? " is-active" : ""}`}
                 aria-pressed={view === option}
                 onClick={() => handleViewChange(option)}
               >
-                <span className="rq-view-tab-label">{VIEW_LABELS[option]}</span>
-                <span className="rq-view-tab-main">
-                  <strong>{viewCounts[option]}</strong>
-                  <span>{VIEW_NOTES[option]}</span>
+                <div className="rq-events-view-tab-top">
+                  <span className="rq-events-view-tab-label">
+                    {VIEW_LABELS[option]}
+                  </span>
+                  <span className="rq-events-view-tab-badge">
+                    {viewCounts[option]}
+                  </span>
+                </div>
+                <span className="rq-events-view-tab-note">
+                  {VIEW_NOTES[option]}
                 </span>
               </button>
             ))}
           </section>
 
-          <p className="rq-snapshot-note" id="event-search-scope">
-            Search and filters run over the loaded snapshot only:{" "}
-            {data.events.length.toLocaleString()} of{" "}
-            {data.eventsTotal.toLocaleString()} records. This is not a global or
-            provider-archive search.
-          </p>
+          {/* 5. Search & Advanced Filter Deck */}
+          <section
+            className="rq-events-filter-deck"
+            aria-label="Event search and filters"
+          >
+            <div className="rq-events-filter-row">
+              <div className="rq-events-field rq-events-field--search">
+                <label className="rq-events-field-label" htmlFor="event-search-input">
+                  Search Loaded Records
+                </label>
+                <div className="rq-events-input-wrap">
+                  <Icon name="search" size={15} />
+                  <input
+                    id="event-search-input"
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search by title, location, provider, external ID…"
+                    maxLength={80}
+                    title="Search matches loaded fields only: title, location, provider, external ID, hazard, and provider status."
+                  />
+                  {search ? (
+                    <button
+                      type="button"
+                      className="rq-events-search-clear"
+                      onClick={() => setSearch("")}
+                      aria-label="Clear search input"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                </div>
+              </div>
 
-          <section className="rq-filter-bar" aria-label="Event filters">
-            <label className="rq-field rq-field--search">
-              <span className="rq-field-label">Search</span>
-              <span className="rq-input-wrap">
-                <Icon name="search" size={15} />
+              <div className="rq-events-field">
+                <label
+                  className="rq-events-field-label"
+                  htmlFor="event-hazard-select"
+                >
+                  Hazard Type
+                </label>
+                <div className="rq-events-select-wrap">
+                  <select
+                    id="event-hazard-select"
+                    value={hazard}
+                    onChange={(event) => setHazard(event.target.value)}
+                  >
+                    <option value="">
+                      All hazards (
+                      {hazardFacet.reduce((sum, entry) => sum + entry.count, 0)})
+                    </option>
+                    {definitions.map((definition) => (
+                      <option key={definition.id} value={definition.id}>
+                        {definition.label} (
+                        {hazardFacetById.get(definition.id) ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    name="chevron"
+                    size={12}
+                    className="rq-events-select-chevron"
+                  />
+                </div>
+              </div>
+
+              <div className="rq-events-field">
+                <label
+                  className="rq-events-field-label"
+                  htmlFor="event-provider-select"
+                >
+                  Data Provider
+                </label>
+                <div className="rq-events-select-wrap">
+                  <select
+                    id="event-provider-select"
+                    value={providerId}
+                    onChange={(event) => setProviderId(event.target.value)}
+                  >
+                    <option value="">
+                      All providers (
+                      {providerFacet.reduce(
+                        (sum, entry) => sum + entry.count,
+                        0,
+                      )})
+                    </option>
+                    {providerOptions.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name} ({providerFacetById.get(provider.id) ?? 0}
+                        )
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    name="chevron"
+                    size={12}
+                    className="rq-events-select-chevron"
+                  />
+                </div>
+              </div>
+
+              <div className="rq-events-field">
+                <label
+                  className="rq-events-field-label"
+                  htmlFor="event-freshness-select"
+                >
+                  Freshness
+                </label>
+                <div className="rq-events-select-wrap">
+                  <select
+                    id="event-freshness-select"
+                    value={freshness}
+                    onChange={(event) =>
+                      setFreshness(event.target.value as EventFreshness | "all")
+                    }
+                  >
+                    <option value="all">
+                      All in this view ({freshnessCounts.total})
+                    </option>
+                    <option value="current">
+                      Current ({freshnessCounts.current})
+                    </option>
+                    <option value="stale">
+                      Stale ({freshnessCounts.stale})
+                    </option>
+                    <option value="unknown">
+                      Unknown ({freshnessCounts.unknown})
+                    </option>
+                  </select>
+                  <Icon
+                    name="chevron"
+                    size={12}
+                    className="rq-events-select-chevron"
+                  />
+                </div>
+              </div>
+
+              <div className="rq-events-field">
+                <label className="rq-events-field-label" htmlFor="event-sort-select">
+                  Sort Order
+                </label>
+                <div className="rq-events-select-wrap">
+                  <select
+                    id="event-sort-select"
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value as EventSort)}
+                  >
+                    <option value="occurrence_desc">Newest event time</option>
+                    <option value="occurrence_asc">Oldest event time</option>
+                    <option value="updated_desc">Recently updated</option>
+                    <option value="updated_asc">Least recently updated</option>
+                  </select>
+                  <Icon
+                    name="chevron"
+                    size={12}
+                    className="rq-events-select-chevron"
+                  />
+                </div>
+              </div>
+
+              <label className="rq-events-check">
                 <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Title, location, provider, external ID"
-                  maxLength={80}
-                  aria-describedby="event-search-scope"
-                  title="Search matches loaded fields only: title, location, provider, external ID, hazard, and provider status. It never queries a backend full-text index."
+                  type="checkbox"
+                  checked={significantOnly}
+                  onChange={(event) => setSignificantOnly(event.target.checked)}
                 />
-              </span>
-            </label>
+                <span>Severe alerts only</span>
+              </label>
+            </div>
 
-            <label className="rq-field">
-              <span className="rq-field-label">Hazard</span>
-              <select value={hazard} onChange={(event) => setHazard(event.target.value)}>
-                <option value="">
-                  All hazards ({hazardFacet.reduce((sum, entry) => sum + entry.count, 0)})
-                </option>
-                {definitions.map((definition) => (
-                  <option key={definition.id} value={definition.id}>
-                    {definition.label} ({hazardFacetById.get(definition.id) ?? 0})
-                  </option>
+            {activeFilterList.length > 0 ? (
+              <div className="rq-events-active-filters">
+                <span className="rq-events-active-label">Active Filters:</span>
+                {activeFilterList.map((tag) => (
+                  <span key={tag.key} className="rq-events-filter-tag">
+                    <span>{tag.label}</span>
+                    <button
+                      type="button"
+                      onClick={tag.onRemove}
+                      aria-label={`Remove filter ${tag.label}`}
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
-              </select>
-            </label>
-
-            <label className="rq-field">
-              <span className="rq-field-label">Provider</span>
-              <select
-                value={providerId}
-                onChange={(event) => setProviderId(event.target.value)}
-              >
-                <option value="">
-                  All providers ({providerFacet.reduce((sum, entry) => sum + entry.count, 0)})
-                </option>
-                {providerOptions.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.name} ({providerFacetById.get(provider.id) ?? 0})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="rq-field">
-              <span className="rq-field-label">Freshness</span>
-              <select
-                value={freshness}
-                onChange={(event) =>
-                  setFreshness(event.target.value as EventFreshness | "all")
-                }
-              >
-                <option value="all">
-                  All in this view ({freshnessCounts.total})
-                </option>
-                <option value="current">
-                  Current ({freshnessCounts.current})
-                </option>
-                <option value="stale">Stale ({freshnessCounts.stale})</option>
-                <option value="unknown">
-                  Unknown ({freshnessCounts.unknown})
-                </option>
-              </select>
-            </label>
-
-            <label className="rq-field">
-              <span className="rq-field-label">Sort</span>
-              <select
-                value={sort}
-                onChange={(event) => setSort(event.target.value as EventSort)}
-              >
-                <option value="occurrence_desc">Newest event time</option>
-                <option value="occurrence_asc">Oldest event time</option>
-                <option value="updated_desc">Recently updated</option>
-                <option value="updated_asc">Least recently updated</option>
-              </select>
-            </label>
-
-            <label className="rq-check">
-              <input
-                type="checkbox"
-                checked={significantOnly}
-                onChange={(event) => setSignificantOnly(event.target.checked)}
-              />
-              <span>Provider severity only</span>
-            </label>
-
-            {filtersActive ? (
-              <button type="button" className="rq-text-button" onClick={clearFilters}>
-                Clear filters
-              </button>
+                <button
+                  type="button"
+                  className="rq-events-clear-all"
+                  onClick={clearFilters}
+                >
+                  Clear all filters
+                </button>
+              </div>
             ) : null}
           </section>
 
@@ -387,10 +707,16 @@ export default function EventsPage({
               kind="error"
               compact
               title="The latest refresh failed"
-              message={data.eventsError ?? "The event list could not be refreshed."}
+              message={
+                data.eventsError ?? "The event list could not be refreshed."
+              }
               detail="The table below is the last successfully loaded snapshot."
               action={
-                <button type="button" className="rq-button" onClick={data.refresh}>
+                <button
+                  type="button"
+                  className="rq-button"
+                  onClick={data.refresh}
+                >
                   Retry
                 </button>
               }
@@ -398,14 +724,14 @@ export default function EventsPage({
           ) : null}
 
           {loading ? (
-            <div className="rq-explore">
-              <div className="rq-panel">
+            <div className="rq-events-workspace">
+              <div className="rq-events-feed">
                 <div className="rq-skeleton rq-skeleton--row" />
                 <div className="rq-skeleton rq-skeleton--row" />
                 <div className="rq-skeleton rq-skeleton--row" />
                 <div className="rq-skeleton rq-skeleton--row" />
               </div>
-              <div className="rq-panel">
+              <div className="rq-events-detail-pane">
                 <div className="rq-skeleton rq-skeleton--row" />
               </div>
             </div>
@@ -418,7 +744,11 @@ export default function EventsPage({
               message={data.eventsError ?? "The event list request failed."}
               detail="No sample events are substituted. Retry after checking the backend."
               action={
-                <button type="button" className="rq-button" onClick={data.refresh}>
+                <button
+                  type="button"
+                  className="rq-button"
+                  onClick={data.refresh}
+                >
                   Retry data load
                 </button>
               }
@@ -426,31 +756,29 @@ export default function EventsPage({
           ) : null}
 
           {!loading && !failed && (
-            <div className="rq-explore">
-              <section className="rq-panel rq-explore-list" aria-label="Event results">
-                <div className="rq-panel-head">
-                  <div>
-                    <h2>
+            <div className="rq-events-workspace">
+              {/* Left Column: Records Feed & Table */}
+              <section
+                className="rq-events-feed"
+                aria-label="Disaster record results"
+              >
+                <div className="rq-events-feed-header">
+                  <div className="rq-events-feed-title-wrap">
+                    <h2 className="rq-events-feed-title">
                       {data.eventsTotal === 0
                         ? "No events ingested"
                         : `${filtered.length} matching record${
                             filtered.length === 1 ? "" : "s"
                           }`}
                     </h2>
-                    <p className="rq-panel-sub">
+                    <span className="rq-events-feed-range">
                       {data.eventsTotal === 0
-                        ? "The database is reachable but empty."
-                        : `${VIEW_LABELS[view]} view${
-                            freshness !== "all"
-                              ? ` · ${freshness} freshness`
-                              : ""
-                          } · showing ${pageData.from}–${pageData.to} of ${
-                            pageData.total
-                          }`}
-                    </p>
+                        ? "Database reachable but empty"
+                        : `${VIEW_LABELS[view]} view · Showing ${pageData.from}–${pageData.to} of ${pageData.total}`}
+                    </span>
                   </div>
-                  <span className="rq-count-pill">
-                    {data.eventsTotal.toLocaleString()} total records
+                  <span className="rq-events-feed-badge">
+                    {data.eventsTotal.toLocaleString()} total in database
                   </span>
                 </div>
 
@@ -486,14 +814,18 @@ export default function EventsPage({
                     title="No events match these filters"
                     message={`The ${VIEW_LABELS[view].toLowerCase()} view has records, but none match the active filters. Counts on each filter show what is available.`}
                     action={
-                      <button type="button" className="rq-button" onClick={clearFilters}>
+                      <button
+                        type="button"
+                        className="rq-button"
+                        onClick={clearFilters}
+                      >
                         Clear filters
                       </button>
                     }
                   />
                 ) : (
                   <>
-                    <div className="rq-event-list">
+                    <div className="rq-events-list">
                       {pageData.items.map((event) => (
                         <EventRow
                           key={event.id}
@@ -503,36 +835,49 @@ export default function EventsPage({
                         />
                       ))}
                     </div>
-                    <nav className="rq-pager" aria-label="Event pages">
-                      <button
-                        type="button"
-                        className="rq-button rq-button--ghost"
-                        onClick={() => setPage((current) => Math.max(1, current - 1))}
-                        disabled={pageData.page <= 1}
-                      >
-                        Previous
-                      </button>
-                      <span aria-live="polite">
-                        Page {pageData.page} of {pageData.pageCount}
+
+                    {/* Pagination Controls */}
+                    <nav
+                      className="rq-events-pager"
+                      aria-label="Event records pagination"
+                    >
+                      <span className="rq-events-pager-info" aria-live="polite">
+                        Page {pageData.page} of {pageData.pageCount} (
+                        {pageData.total} records)
                       </span>
-                      <button
-                        type="button"
-                        className="rq-button rq-button--ghost"
-                        onClick={() =>
-                          setPage((current) =>
-                            Math.min(pageData.pageCount, current + 1),
-                          )
-                        }
-                        disabled={pageData.page >= pageData.pageCount}
-                      >
-                        Next
-                      </button>
+                      <div className="rq-events-pager-controls">
+                        <button
+                          type="button"
+                          className="rq-events-pager-btn"
+                          onClick={() =>
+                            setPage((current) => Math.max(1, current - 1))
+                          }
+                          disabled={pageData.page <= 1}
+                        >
+                          <Icon name="chevron" size={12} style={{ transform: "rotate(90deg)" }} />
+                          <span>Previous</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="rq-events-pager-btn"
+                          onClick={() =>
+                            setPage((current) =>
+                              Math.min(pageData.pageCount, current + 1),
+                            )
+                          }
+                          disabled={pageData.page >= pageData.pageCount}
+                        >
+                          <span>Next</span>
+                          <Icon name="chevron" size={12} style={{ transform: "rotate(-90deg)" }} />
+                        </button>
+                      </div>
                     </nav>
                   </>
                 )}
               </section>
 
-              <aside className="rq-panel rq-detail-column" ref={detailRef}>
+              {/* Right Column: Event Detail Inspector */}
+              <aside className="rq-events-detail-pane" ref={detailRef}>
                 {selectedEvent ? (
                   <EventDetail
                     event={selectedEvent}
@@ -540,6 +885,7 @@ export default function EventsPage({
                     detailState={detail.state}
                     detailError={detail.error}
                     onRetry={detail.retry}
+                    onNavigate={onNavigate}
                   />
                 ) : selectedId ? (
                   detail.state === "error" ? (
@@ -557,16 +903,14 @@ export default function EventsPage({
                     />
                   )
                 ) : (
-                  <div className="rq-detail-placeholder">
-                    <Icon name="pin" size={22} />
-                    <h2>Select an event</h2>
+                  <div className="rq-events-detail-placeholder">
+                    <Icon name="pin" size={28} />
+                    <h3>Select an Event Record</h3>
                     <p>
-                      Choose a row to inspect its provider record, timestamps,
-                      source links, attribution, and available severity.
+                      Choose an event row to inspect its provider record, precise coordinates, timeline, source links, and impact metrics.
                     </p>
-                    <p className="rq-muted-note">
-                      Freshness describes the provider timestamp. It does not
-                      verify the event or make it a RESQNET risk assessment.
+                    <p style={{ color: "var(--rq-text-faint)", fontSize: "0.72rem" }}>
+                      Source freshness describes the original provider timestamp. It does not independently verify the event or constitute a RESQNET risk score.
                     </p>
                   </div>
                 )}
@@ -574,7 +918,7 @@ export default function EventsPage({
             </div>
           )}
 
-          <p className="rq-page-footnote">
+          <p className="rq-page-footnote" style={{ marginTop: "32px" }}>
             Loaded {data.events.length.toLocaleString()} of{" "}
             {data.eventsTotal.toLocaleString()} records · {summary.current} current
             · {summary.stale} stale · {summary.unknown} unknown
@@ -584,8 +928,7 @@ export default function EventsPage({
                   Date.now(),
                 )}`
               : ""}
-            . Provider severity is not a RESQNET risk score, and a source event
-            is not a verified citizen incident.
+            . Provider severity is not a RESQNET risk score, and an official disaster event is not a verified citizen incident.
           </p>
         </>
       )}

@@ -85,6 +85,19 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> putJson(
+    String path,
+    Map<String, dynamic> body, {
+    String? accessToken,
+  }) {
+    return _send(
+      method: "PUT",
+      path: path,
+      body: body,
+      accessToken: accessToken,
+    );
+  }
+
   /// Uploads raw bytes with an explicit media type. The caller must have
   /// validated the bytes; the server validates them again.
   Future<Map<String, dynamic>> postBytes(
@@ -209,18 +222,27 @@ class ApiClient {
 
     late final ApiResponse response;
     try {
-      response = method == "GET"
-          ? await _transport.getJson(
-              uri: uri,
-              headers: headers,
-              timeout: timeout,
-            )
-          : await _transport.postJson(
-              uri: uri,
-              headers: headers,
-              body: body!,
-              timeout: timeout,
-            );
+      if (method == "GET") {
+        response = await _transport.getJson(
+          uri: uri,
+          headers: headers,
+          timeout: timeout,
+        );
+      } else if (method == "PUT") {
+        response = await _transport.putJson(
+          uri: uri,
+          headers: headers,
+          body: body!,
+          timeout: timeout,
+        );
+      } else {
+        response = await _transport.postJson(
+          uri: uri,
+          headers: headers,
+          body: body!,
+          timeout: timeout,
+        );
+      }
     } on TimeoutException {
       throw const ApiException(
         "The RESQNET API did not respond in time. Check the connection and try again.",

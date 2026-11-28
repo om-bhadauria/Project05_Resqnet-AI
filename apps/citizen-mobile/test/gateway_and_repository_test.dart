@@ -74,6 +74,21 @@ class _RecordingTransport implements ApiTransport {
   }
 
   @override
+  Future<ApiResponse> putJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Object body,
+    required Duration timeout,
+  }) {
+    return _record(
+      method: "PUT",
+      uri: uri,
+      requestHeaders: headers,
+      body: body,
+    );
+  }
+
+  @override
   Future<ApiResponse> postBytes({
     required Uri uri,
     required Map<String, String> headers,

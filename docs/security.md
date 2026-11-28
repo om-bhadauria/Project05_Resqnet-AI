@@ -125,8 +125,11 @@ Phase 3 adds a server-configured storage boundary. It ships no live download tra
 - Use a state machine: draft → pending_approval → approved → queued → sent/failed/cancelled.
 - Require evidence references, target scope, authorization, and accountable approval before a real alert queues.
 - Mark test, development, and simulation records at creation and preserve that marker through all downstream jobs.
-- Enforce a server-side hard block: simulated incidents or alerts may never call real SMS delivery. A UI toggle is insufficient.
+- Enforce a server-side hard block: simulated incidents or alerts may never call real SMS delivery. A UI toggle is insufficient. In M7.4, simulations strictly record `skipped_simulation` attempts without invoking real outbound transports.
+- Apply bounded retries (`MAX_DELIVERY_RETRIES = 3`) for failed delivery attempts, with permanent failure codes (`opted_out`, `invalid_recipient`, `number_unreachable_permanent`, `channel_unsupported`) isolated from infinite retry loops.
+- Apply contact masking (`mask_contact`) to all recipient phone numbers (e.g., `+14****71`) and push tokens (e.g., `fcm_***56`) across delivery logs and operator-facing responses, eliminating PII leakage.
 - Keep providers disabled by default and test only through sandbox recipients/channels. Production sender configuration needs separate operational approval.
+- Enforce local encryption for citizen offline report drafts and sync queues via Android Keystore-backed secure storage (`FlutterSecureStorage`).
 - Audit drafts, approvals, edits, delivery attempts, failure, cancellation, and escalation decisions.
 
 ## Security delivery practices

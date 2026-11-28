@@ -2,8 +2,10 @@ import "package:flutter/material.dart";
 import "package:resqnet_citizen/app/theme.dart";
 import "package:resqnet_citizen/core/api_client.dart";
 import "package:resqnet_citizen/core/formatters.dart";
+import "package:resqnet_citizen/models/offline_report.dart";
 import "package:resqnet_citizen/models/owned_incident.dart";
 import "package:resqnet_citizen/services/incident_repository.dart";
+import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 import "package:resqnet_citizen/shared/badges.dart";
 import "package:resqnet_citizen/shared/state_views.dart";
@@ -22,6 +24,7 @@ class MyReportsScreen extends StatefulWidget {
     required this.onViewStatus,
     required this.onStartReport,
     this.onOpenReport,
+    this.syncService,
   });
 
   final IncidentReadRepository repository;
@@ -30,6 +33,7 @@ class MyReportsScreen extends StatefulWidget {
   final ValueChanged<String> onViewStatus;
   final VoidCallback onStartReport;
   final ValueChanged<OwnedIncident>? onOpenReport;
+  final ReportSyncService? syncService;
 
   @override
   State<MyReportsScreen> createState() => _MyReportsScreenState();
@@ -47,8 +51,21 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   @override
   void initState() {
     super.initState();
+    widget.syncService?.addListener(_onSyncChanged);
     if (!widget.isDemo) {
       _load(reset: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.syncService?.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -191,7 +208,10 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                         tone: NoticeTone.demo,
                       ),
                     )
-                  else ..._historyChildren(),
+                  else ...[
+                    ..._offlineReportChildren(),
+                    ..._historyChildren(),
+                  ],
                   const SizedBox(height: 12),
                   SectionCard(
                     key: const Key("myReportsSessionCard"),
@@ -262,6 +282,138 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         ),
       ),
     );
+  }
+
+  List<Widget> _offlineReportChildren() {
+    final sync = widget.syncService;
+    if (sync == null || sync.reports.isEmpty) {
+      return const [];
+    }
+    return [
+      SectionCard(
+        key: const Key("offlineReportsSectionCard"),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: AppSectionHeader(
+                    title: "Offline reports & drafts",
+                    subtitle: "Locally persisted reports and synchronization queue",
+                  ),
+                ),
+                if (sync.pendingCount > 0)
+                  TextButton.icon(
+                    key: const Key("myReportsSyncAllButton"),
+                    onPressed: sync.isSyncing ? null : () => sync.syncAll(),
+                    icon: sync.isSyncing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync, size: 16),
+                    label: Text(sync.isSyncing ? "Syncing…" : "Sync all"),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            for (final r in sync.reports) ...[
+              Container(
+                key: Key("offlineReportItem_${r.id}"),
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRaised,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          r.category.toUpperCase().replaceAll("_", " "),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        StatusBadge(
+                          label: r.status.label.toUpperCase(),
+                          tone: switch (r.status) {
+                            OfflineReportStatus.submitted => BadgeTone.success,
+                            OfflineReportStatus.pendingSync => BadgeTone.warning,
+                            OfflineReportStatus.failedSync => BadgeTone.danger,
+                            OfflineReportStatus.draft => BadgeTone.neutral,
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      r.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    if (r.locationText.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        r.locationText,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                    if (r.syncError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        r.syncError!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (r.status != OfflineReportStatus.submitted)
+                          OutlinedButton(
+                            key: Key("retryOfflineReport_${r.id}"),
+                            onPressed: sync.isSyncing
+                                ? null
+                                : () => sync.retryReport(r.id),
+                            child: const Text("Sync now", style: TextStyle(fontSize: 12)),
+                          ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          key: Key("discardOfflineReport_${r.id}"),
+                          onPressed: () => sync.deleteReport(r.id),
+                          child: const Text("Discard", style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
   }
 
   List<Widget> _historyChildren() {

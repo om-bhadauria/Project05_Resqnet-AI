@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:resqnet_citizen/app/theme.dart";
+import "package:resqnet_citizen/features/alerts/alerts_screen.dart";
 import "package:resqnet_citizen/features/auth/login_screen.dart";
 import "package:resqnet_citizen/features/events/event_detail_screen.dart";
 import "package:resqnet_citizen/features/events/events_screen.dart";
@@ -17,10 +18,12 @@ import "package:resqnet_citizen/globe/globe_web_host.dart";
 import "package:resqnet_citizen/models/owned_incident.dart";
 import "package:resqnet_citizen/models/report.dart";
 import "package:resqnet_citizen/services/camera_service.dart";
+import "package:resqnet_citizen/services/alert_repository.dart";
 import "package:resqnet_citizen/services/event_repository.dart";
 import "package:resqnet_citizen/services/incident_evidence_repository.dart";
 import "package:resqnet_citizen/services/incident_repository.dart";
 import "package:resqnet_citizen/services/location_service.dart";
+import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 
 class AppShell extends StatefulWidget {
@@ -31,6 +34,8 @@ class AppShell extends StatefulWidget {
     required this.eventRepository,
     required this.incidentRepository,
     required this.evidenceRepository,
+    this.alertRepository = const UnavailableAlertRepository(),
+    this.syncService,
     required this.locationService,
     required this.cameraService,
     required this.isDemo,
@@ -43,6 +48,8 @@ class AppShell extends StatefulWidget {
   final EventRepository eventRepository;
   final IncidentReadRepository incidentRepository;
   final IncidentEvidenceRepository evidenceRepository;
+  final AlertRepository alertRepository;
+  final ReportSyncService? syncService;
   final LocationService locationService;
   final CameraService cameraService;
   final bool isDemo;
@@ -179,6 +186,16 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  void _openAlerts() {
+    _push(
+      AlertsScreen(
+        alertRepository: widget.alertRepository,
+        sessionManager: widget.sessionManager,
+        isDemo: widget.isDemo,
+      ),
+    );
+  }
+
   /// Live protected features keep their tab selected and show the sign-in
   /// prompt in place. Signing in rebuilds the same tab into the real feature,
   /// so the citizen lands exactly where they were going.
@@ -229,6 +246,7 @@ class _AppShellState extends State<AppShell> {
           onOpenTab: _openTab,
           onOpenNearby: _openNearby,
           onOpenEmergencyInfo: _openEmergencyInfo,
+          onOpenAlerts: _openAlerts,
           onOpenGlobe: _openGlobe,
           onViewStatus: _openStatus,
         ),
@@ -252,6 +270,7 @@ class _AppShellState extends State<AppShell> {
               locationService: widget.locationService,
               cameraService: widget.cameraService,
               evidenceRepository: widget.evidenceRepository,
+              syncService: widget.syncService,
               onViewStatus: _openStatus,
               apiBaseUrl: widget.apiBaseUrl,
               pendingLocation: _pendingReportLocation,
@@ -269,6 +288,7 @@ class _AppShellState extends State<AppShell> {
               repository: widget.incidentRepository,
               sessionManager: widget.sessionManager,
               isDemo: widget.isDemo,
+              syncService: widget.syncService,
               onViewStatus: _openStatus,
               onStartReport: () => _openTab(2),
               onOpenReport: _openOwnedReport,

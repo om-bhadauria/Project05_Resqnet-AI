@@ -20,6 +20,7 @@ RiskFactorName = Literal[
     "current_rainfall",
     "forecast_rainfall",
     "incident_evidence",
+    "satellite_flood_observation",
 ]
 
 
@@ -45,6 +46,35 @@ class RiskInputProvenance(BaseModel):
     incident_radius_km: float = Field(..., gt=0)
     incident_lookback_minutes: int = Field(..., gt=0)
     demo_inputs: bool
+    satellite_status: Literal["available", "unavailable"] = "unavailable"
+    satellite_flood_detected: bool = False
+    satellite_sensor: str | None = None
+    satellite_observed_at: datetime | None = None
+
+
+class SatelliteEvidenceMetadata(BaseModel):
+    product_id: str | None = None
+    mission: str | None = None
+    sensor: str | None = None
+    area_km2: float = 0.0
+    evidence_category: Literal[
+        "surface_water_observation",
+        "persistent_surface_water",
+        "new_surface_water_observation",
+        "potential_flood_change",
+        "validated_flood_evidence",
+        "uncertain",
+        "baseline_unavailable",
+        "satellite_unavailable",
+    ] = "surface_water_observation"
+    baseline_status: str | None = None
+    scl_status: str | None = None
+    valid_coverage_percent: float | None = None
+    confidence: str = "medium"
+    observed_at: datetime | None = None
+    limitations: list[str] = Field(default_factory=list)
+    storage_sha256: str | None = None
+    source: str = "satellite_observation"
 
 
 class RiskAssessmentProperties(BaseModel):
@@ -63,6 +93,7 @@ class RiskAssessmentProperties(BaseModel):
     is_demo: bool = True
     factors: list[RiskFactor] = Field(default_factory=list)
     inputs: RiskInputProvenance | None = None
+    satellite_evidence: SatelliteEvidenceMetadata | None = None
 
 
 class RiskAssessmentFeature(BaseModel):

@@ -18,6 +18,10 @@ export interface AppShellProps {
   refreshJob: RefreshJob | null;
   refreshActive: boolean;
   refreshCooldownSeconds: number;
+  operatorSignedIn: boolean;
+  operatorEmail: string | null;
+  operatorHref: string;
+  operatorActive: boolean;
   navOpen: boolean;
   notice: string | null;
   onNavigate: (path: string) => void;
@@ -48,6 +52,10 @@ export default function AppShell({
   refreshJob,
   refreshActive,
   refreshCooldownSeconds,
+  operatorSignedIn,
+  operatorEmail,
+  operatorHref,
+  operatorActive,
   navOpen,
   notice,
   onNavigate,
@@ -111,6 +119,9 @@ export default function AppShell({
       <Sidebar
         route={route}
         connection={connection}
+        showcase={showcase}
+        operatorSignedIn={operatorSignedIn}
+        operatorHref={operatorHref}
         navOpen={navOpen}
         onNavigate={onNavigate}
         onModuleUnavailable={onModuleUnavailable}
@@ -129,6 +140,10 @@ export default function AppShell({
           refreshJob={refreshJob}
           refreshActive={refreshActive}
           refreshCooldownSeconds={refreshCooldownSeconds}
+          operatorSignedIn={operatorSignedIn}
+          operatorEmail={operatorEmail}
+          operatorHref={operatorHref}
+          operatorActive={operatorActive}
           onSearch={onSearch}
           onRefresh={onRefresh}
           onOpenNav={onOpenNav}

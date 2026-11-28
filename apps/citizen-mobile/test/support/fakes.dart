@@ -19,6 +19,8 @@ import "package:resqnet_citizen/services/event_repository.dart";
 import "package:resqnet_citizen/services/incident_evidence_repository.dart";
 import "package:resqnet_citizen/services/incident_repository.dart";
 import "package:resqnet_citizen/services/location_service.dart";
+import "package:resqnet_citizen/services/offline_report_store.dart";
+import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 import "package:resqnet_citizen/services/session_store.dart";
 
@@ -593,6 +595,8 @@ Future<void> pumpCitizenApp(
   WidgetTester tester, {
   required ReportGateway gateway,
   SessionStore? sessionStore,
+  OfflineReportStore? offlineReportStore,
+  ReportSyncService? syncService,
   EventRepository? eventRepository,
   IncidentReadRepository? incidentRepository,
   IncidentEvidenceRepository? evidenceRepository,
@@ -612,6 +616,8 @@ Future<void> pumpCitizenApp(
       gateway: gateway,
       apiBaseUrl: "http://10.0.2.2:8000/api/v1",
       sessionStore: sessionStore,
+      offlineReportStore: offlineReportStore,
+      syncService: syncService,
       eventRepository: events,
       incidentRepository: incidents,
       evidenceRepository:

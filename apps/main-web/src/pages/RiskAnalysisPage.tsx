@@ -34,7 +34,7 @@ import {
   type PointRiskAssessment,
 } from "../pointRiskState";
 import ConnectionPanel from "../components/ConnectionPanel";
-import GeospatialMap from "../components/GeospatialMap";
+import { SharedMap } from "@resqnet/web-geospatial";
 import Icon from "../components/Icon";
 import StatePanel from "../components/StatePanel";
 
@@ -364,7 +364,7 @@ export default function RiskAnalysisPage() {
           ) : null}
 
           <div className="rq-risk-map">
-            <GeospatialMap
+            <SharedMap
               basemap="default"
               markers={targetMarker ? [targetMarker] : []}
               selectedId={targetMarker?.eventId ?? null}
@@ -374,6 +374,7 @@ export default function RiskAnalysisPage() {
               resetToken={0}
               aoi={null}
               aoiCommand={null}
+              projection="mercator"
               initialCenter={
                 target
                   ? ([target.longitude, target.latitude] as [number, number])
@@ -381,8 +382,15 @@ export default function RiskAnalysisPage() {
               }
               initialZoom={target ? 4.5 : 1.6}
               markerMinZoom={1}
+              showBuiltinControls={true}
+              incidents={[]}
+              selectedIncidentId={null}
+              riskZones={[]}
               onSelect={NOOP}
+              onSelectIncident={NOOP}
               onLocationPick={handleMapPick}
+              onReady={NOOP}
+              onFailure={NOOP}
               onViewport={NOOP}
               onCursor={NOOP}
               onAoiChange={NOOP}

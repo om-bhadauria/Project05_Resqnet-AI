@@ -411,7 +411,7 @@ def test_mpc_search_rejects_unsupported_collections_and_invalid_inputs() -> None
         provider.search(
             bbox=BBOX,
             start=datetime(2024, 1, 1, tzinfo=UTC),
-            end=datetime(2024, 3, 31, tzinfo=UTC),
+            end=datetime(2024, 5, 1, tzinfo=UTC),
             collections=("sentinel-1-grd",),
             limit=5,
         )
@@ -431,6 +431,43 @@ def test_mpc_search_rejects_unsupported_collections_and_invalid_inputs() -> None
             collections=("sentinel-1-grd",),
             limit=0,
         )
+    provider.close()
+
+
+def test_mpc_search_accepts_120_days_and_rejects_121() -> None:
+    """The documented discovery window is 120 days (API schema and ASF parity)."""
+
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"features": []}, request=request)
+
+    provider = PlanetaryComputerCatalogProvider(
+        base_url=DEFAULT_MPC_STAC_URL,
+        timeout_seconds=1.0,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    accepted = provider.search(
+        bbox=BBOX,
+        start=datetime(2024, 1, 1, tzinfo=UTC),
+        end=datetime(2024, 4, 30, tzinfo=UTC),
+        collections=("sentinel-1-grd",),
+        limit=5,
+    )
+    assert accepted.products == ()
+    assert len(requests) == 1
+
+    with pytest.raises(ValueError, match="120 days"):
+        provider.search(
+            bbox=BBOX,
+            start=datetime(2024, 1, 1, tzinfo=UTC),
+            end=datetime(2024, 5, 1, tzinfo=UTC),
+            collections=("sentinel-1-grd",),
+            limit=5,
+        )
+    assert len(requests) == 1
     provider.close()
 
 
@@ -913,6 +950,27 @@ def test_mpc_missing_timing_or_platform_yields_an_incomplete_identity() -> None:
     identity = identity_from_product(no_platform)
     assert identity.key is None
     assert "platform" in identity.missing
+
+
+def test_identity_from_product_never_uses_acquired_at_as_start() -> None:
+    """``acquired_at`` is display-only and must not be promoted to start."""
+
+    product = _identity_product(_item("mpc-item-without-interval"))
+    assert product.acquired_at == MIDPOINT
+    assert product.acquisition_start is None
+
+    identity = identity_from_product(product)
+    assert identity.key is None
+    assert identity.complete is False
+    assert "start" in identity.missing
+    assert "end" in identity.missing
+    assert "start" not in identity.components
+
+    explicit_start = _identity_product(_item())
+    assert explicit_start.acquisition_start is not None
+    explicit_identity = identity_from_product(explicit_start)
+    assert explicit_identity.key is not None
+    assert explicit_identity.complete is True
 
 
 # API integration --------------------------------------------------------

@@ -10,10 +10,13 @@
 import type {
   DisasterEvent,
   Incident,
+  IncidentFilters,
+  IncidentSortOption,
   LayerDefinition,
   RescueTask,
   RiskLevel,
   Team,
+  TimelineEvent,
   VerificationAction,
   VerificationStatus,
 } from "./types";
@@ -135,6 +138,167 @@ export function prioritizeIncidents(incidents: Incident[]): Incident[] {
     if (score !== 0) return score;
     return Date.parse(b.observed_at) - Date.parse(a.observed_at);
   });
+}
+
+export const EMPTY_INCIDENT_FILTERS: IncidentFilters = {
+  search: "",
+  verificationStatus: "all",
+  observedStatus: "all",
+  estimatedRisk: "all",
+  recordMode: "all",
+};
+
+export function filterIncidents(
+  incidents: Incident[],
+  filters: IncidentFilters,
+): Incident[] {
+  const query = filters.search.trim().toLowerCase();
+  return incidents.filter((item) => {
+    if (
+      filters.verificationStatus !== "all" &&
+      item.verification_status !== filters.verificationStatus
+    ) {
+      return false;
+    }
+    if (
+      filters.observedStatus !== "all" &&
+      item.observed_status !== filters.observedStatus
+    ) {
+      return false;
+    }
+    if (
+      filters.estimatedRisk !== "all" &&
+      item.estimated_risk !== filters.estimatedRisk
+    ) {
+      return false;
+    }
+    if (filters.recordMode === "demo" && !item.is_demo) {
+      return false;
+    }
+    if (filters.recordMode === "operational" && item.is_demo) {
+      return false;
+    }
+    if (query) {
+      const label = (item.location?.label ?? "").toLowerCase();
+      const desc = (item.description ?? "").toLowerCase();
+      const cat = (item.category ?? "").toLowerCase();
+      const id = (item.id ?? "").toLowerCase();
+      if (
+        !label.includes(query) &&
+        !desc.includes(query) &&
+        !cat.includes(query) &&
+        !id.includes(query)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+export function sortIncidents(
+  incidents: Incident[],
+  sortBy: IncidentSortOption = "priority",
+): Incident[] {
+  const list = [...incidents];
+  switch (sortBy) {
+    case "priority":
+      return list.sort((a, b) => {
+        const score = priorityScore(b) - priorityScore(a);
+        if (score !== 0) return score;
+        return Date.parse(b.observed_at) - Date.parse(a.observed_at);
+      });
+    case "newest":
+      return list.sort(
+        (a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at),
+      );
+    case "risk":
+      return list.sort((a, b) => {
+        const diff = riskRank(a.estimated_risk) - riskRank(b.estimated_risk);
+        if (diff !== 0) return diff;
+        return Date.parse(b.observed_at) - Date.parse(a.observed_at);
+      });
+    case "status": {
+      const order: Record<string, number> = {
+        unverified: 0,
+        under_review: 1,
+        corroborated: 2,
+        verified: 3,
+        rejected: 4,
+      };
+      return list.sort((a, b) => {
+        const diff =
+          (order[a.verification_status] ?? 5) -
+          (order[b.verification_status] ?? 5);
+        if (diff !== 0) return diff;
+        return Date.parse(b.observed_at) - Date.parse(a.observed_at);
+      });
+    }
+    default:
+      return list;
+  }
+}
+
+export interface IncidentSummaryStats {
+  total: number;
+  unverified: number;
+  underReview: number;
+  actionable: number;
+  highRisk: number;
+  activeTasks: number;
+  availableTeams: number;
+}
+
+export function computeIncidentSummary(
+  incidents: Incident[],
+  tasks: RescueTask[] = [],
+  teams: Team[] = [],
+): IncidentSummaryStats {
+  let unverified = 0;
+  let underReview = 0;
+  let actionable = 0;
+  let highRisk = 0;
+  for (const item of incidents) {
+    if (item.verification_status === "unverified") unverified += 1;
+    if (item.verification_status === "under_review") underReview += 1;
+    if (
+      item.verification_status === "corroborated" ||
+      item.verification_status === "verified"
+    ) {
+      actionable += 1;
+    }
+    if (item.estimated_risk === "high") highRisk += 1;
+  }
+  const activeTasks = tasks.filter(
+    (t) => t.status === "assigned" || t.status === "in_progress",
+  ).length;
+  const availableTeams = teams.filter(
+    (t) => t.availability === "available",
+  ).length;
+  return {
+    total: incidents.length,
+    unverified,
+    underReview,
+    actionable,
+    highRisk,
+    activeTasks,
+    availableTeams,
+  };
+}
+
+export function filterTimelineEvents(
+  timeline: TimelineEvent[],
+  filterType: "all" | "incident" | "task" = "all",
+): TimelineEvent[] {
+  if (filterType === "incident") {
+    return timeline.filter((e) => e.entity_type === "incident");
+  }
+  if (filterType === "task") {
+    return timeline.filter(
+      (e) => e.entity_type === "rescue-task" || e.entity_type === "task",
+    );
+  }
+  return timeline;
 }
 
 export interface KpiCard {
@@ -462,6 +626,12 @@ export const MAP_LAYERS: LayerDefinition[] = [
     label: "Official disaster events",
     available: true,
     note: "All provider-attributed public events loaded across the event API, not limited to the current map view. Not citizen reports.",
+  },
+  {
+    id: "satellite",
+    label: "Satellite flood & water extents",
+    available: true,
+    note: "Evidence-backed satellite observations (SAR / Multispectral) and derived flood extents. Permanent water distinguished from potential flood change.",
   },
   {
     id: "teams",

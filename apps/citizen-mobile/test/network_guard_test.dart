@@ -30,6 +30,17 @@ class _RecordingTransport implements ApiTransport {
   }
 
   @override
+  Future<ApiResponse> putJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Object body,
+    required Duration timeout,
+  }) async {
+    calls += 1;
+    return const ApiResponse(statusCode: 200, body: {"data": {}});
+  }
+
+  @override
   Future<ApiResponse> postBytes({
     required Uri uri,
     required Map<String, String> headers,

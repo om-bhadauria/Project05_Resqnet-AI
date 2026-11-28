@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditEventModel, IncidentModel, UserModel
+from app.core.spatial import build_bounding_box_filter, is_postgis_available
 from app.incidents.public_view import build_public_incident
 from app.incidents.schemas import (
     IncidentCreate,
@@ -94,9 +95,17 @@ class SqlAlchemyIncidentRepository:
         statement = select(IncidentModel)
         if bounds is not None:
             min_longitude, min_latitude, max_longitude, max_latitude = bounds
+            use_postgis = is_postgis_available(self.session)
             statement = statement.where(
-                IncidentModel.longitude.between(min_longitude, max_longitude),
-                IncidentModel.latitude.between(min_latitude, max_latitude),
+                build_bounding_box_filter(
+                    min_longitude,
+                    min_latitude,
+                    max_longitude,
+                    max_latitude,
+                    lat_col=IncidentModel.latitude,
+                    lon_col=IncidentModel.longitude,
+                    use_postgis=use_postgis,
+                )
             )
         records = self.session.scalars(statement.order_by(IncidentModel.observed_at.desc())).all()
         return [self._response(record) for record in records]
@@ -117,13 +126,18 @@ class SqlAlchemyIncidentRepository:
         # Filter on the published approximate point, never the stored coordinate.
         # Filtering on exact storage would turn bbox into a precision oracle.
         min_longitude, min_latitude, max_longitude, max_latitude = bounds
+        in_lon = (
+            (lambda lon: min_longitude <= lon <= max_longitude)
+            if min_longitude <= max_longitude
+            else (lambda lon: lon >= min_longitude or lon <= max_longitude)
+        )
         return [
             record
             for record in public_records
             if record.location.latitude is not None
             and record.location.longitude is not None
             and min_latitude <= record.location.latitude <= max_latitude
-            and min_longitude <= record.location.longitude <= max_longitude
+            and in_lon(record.location.longitude)
         ]
 
     def get_public(self, incident_id: UUID) -> PublicIncidentResponse:
@@ -142,6 +156,7 @@ class SqlAlchemyIncidentRepository:
         record_mode: str | None = None,
         history: str | None = None,
         search: str | None = None,
+        bounds: tuple[float, float, float, float] | None = None,
     ) -> list[IncidentResponse]:
         statement = select(IncidentModel).where(
             IncidentModel.organization_id == organization_id
@@ -217,6 +232,20 @@ class SqlAlchemyIncidentRepository:
                         IncidentModel.source.ilike(pattern, escape="\\"),
                     )
                 )
+        if bounds is not None:
+            min_longitude, min_latitude, max_longitude, max_latitude = bounds
+            use_postgis = is_postgis_available(self.session)
+            statement = statement.where(
+                build_bounding_box_filter(
+                    min_longitude,
+                    min_latitude,
+                    max_longitude,
+                    max_latitude,
+                    lat_col=IncidentModel.latitude,
+                    lon_col=IncidentModel.longitude,
+                    use_postgis=use_postgis,
+                )
+            )
         records = self.session.scalars(
             statement.order_by(IncidentModel.observed_at.desc())
         ).all()

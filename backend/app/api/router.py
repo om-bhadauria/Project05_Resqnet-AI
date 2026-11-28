@@ -1,10 +1,12 @@
 from fastapi import APIRouter
 
+from app.api.routes.alerts import router as alerts_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.events import router as events_router
 from app.api.routes.hazards import router as hazards_router
 from app.api.routes.health import router as health_router
 from app.api.routes.incidents import router as incidents_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.refresh import router as refresh_router
 from app.api.routes.rescue_tasks import router as rescue_router
 from app.api.routes.risk import router as risk_router
@@ -25,4 +27,6 @@ api_router.include_router(rescue_router)
 api_router.include_router(risk_router)
 api_router.include_router(weather_router)
 api_router.include_router(satellite_router)
+api_router.include_router(alerts_router)
+api_router.include_router(notifications_router)
 

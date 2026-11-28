@@ -8,9 +8,12 @@ import {
   eventPriorityScore,
   eventTime,
   filterEvents,
+  formatProviderName,
   freshnessSummary,
   hasActiveFilters,
   highestSeverity,
+  primaryProviderId,
+  primaryProviderName,
   prioritizeOfficialEvents,
   providerSummaries,
   severityFor,
@@ -253,4 +256,238 @@ test("event time falls back through provider timestamps and tolerates gaps", () 
     first_detected_at: "",
   });
   assert.equal(eventTime(none), null);
+});
+
+test("formatProviderName normalizes provider identities consistently", () => {
+  assert.equal(formatProviderName("eonet"), "NASA EONET");
+  assert.equal(formatProviderName("NASA EONET"), "NASA EONET");
+  assert.equal(formatProviderName("usgs"), "USGS");
+  assert.equal(formatProviderName("USGS Earthquake Hazards Program"), "USGS");
+  assert.equal(formatProviderName("gdacs"), "GDACS");
+  assert.equal(formatProviderName("Global Disaster Alert and Coordination System (GDACS)"), "GDACS");
+  assert.equal(formatProviderName("custom_agency"), "custom_agency");
+  assert.equal(formatProviderName(""), "Provider not listed");
+});
+
+test("search matches across all supported metadata fields", () => {
+  const ev1 = event("usgs", { magnitude: 5.2, place: "Pinnacles Regional Park", country: "United States" }, {
+    id: "usgs-pinnacles-1",
+    title: "M 5.2 Earthquake - Central California",
+    description: "Moderate shaking recorded along fault line",
+    location: { label: "California, USA", latitude: 36.5, longitude: -121.2 },
+    sources: [source("usgs", { place: "Pinnacles Regional Park", country: "United States" }, {
+      external_event_id: "nc75468847",
+    })],
+  });
+
+  const ev2 = event("gdacs", { alert_level: "Orange" }, {
+    id: "gdacs-flood-1",
+    title: "Tropical Cyclone Alert",
+    description: "Flash flood watch issued for coastal basin",
+    location: { label: "Pacific Rim", latitude: -15.0, longitude: 168.0 },
+    hazard: "cyclone",
+    hazard_label: "Tropical Cyclone",
+    sources: [source("gdacs", { alert_level: "Orange" }, {
+      external_event_id: "TC-2026-99",
+    })],
+  });
+
+  const ev3 = event("eonet", { magnitude_value: 90, magnitude_unit: "kts" }, {
+    id: "eonet-storm-1",
+    title: "Severe Storm Vortex",
+    location: { label: "Indian Ocean", latitude: -20.0, longitude: 80.0 },
+    hazard: "severe_storm",
+    hazard_label: "Severe Storm",
+    sources: [source("eonet", {}, {
+      external_event_id: "EONET_5541",
+    })],
+  });
+
+  const events = [ev1, ev2, ev3];
+
+  // Title match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "Earthquake" }).length, 1);
+  // Description match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "flash flood" }).length, 1);
+  // Location label match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "California" }).length, 1);
+  // Attribute place match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "Pinnacles" }).length, 1);
+  // Attribute country match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "United States" }).length, 1);
+  // External event ID match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "nc75468847" }).length, 1);
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "EONET_5541" }).length, 1);
+  // Provider name match
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "USGS" }).length, 1);
+  assert.equal(filterEvents(events, { ...EMPTY_FILTERS, query: "GDACS" }).length, 1);
+});
+
+test("structured filters isolate hazard, severity, and provider individually and in combination", () => {
+  const ev1 = event("usgs", { magnitude: 7.1 }, {
+    id: "usgs-crit",
+    hazard: "earthquake",
+    hazard_label: "Earthquake",
+  });
+  const ev2 = event("usgs", { magnitude: 4.8 }, {
+    id: "usgs-mod",
+    hazard: "earthquake",
+    hazard_label: "Earthquake",
+  });
+  const ev3 = event("gdacs", { alert_level: "Red" }, {
+    id: "gdacs-crit",
+    hazard: "flood",
+    hazard_label: "Flood",
+  });
+  const ev4 = event("eonet", { magnitude_value: 35, magnitude_unit: "kts" }, {
+    id: "eonet-mod",
+    hazard: "severe_storm",
+    hazard_label: "Severe Storm",
+  });
+
+  const list = [ev1, ev2, ev3, ev4];
+
+  // Provider isolation
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, provider: "usgs" }).length, 2);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, provider: "gdacs" }).length, 1);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, provider: "eonet" }).length, 1);
+
+  // Hazard isolation
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, hazard: "earthquake" }).length, 2);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, hazard: "flood" }).length, 1);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, hazard: "severe_storm" }).length, 1);
+
+  // Severity isolation
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, severity: "critical" }).length, 2);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, severity: "moderate" }).length, 2);
+  assert.equal(filterEvents(list, { ...EMPTY_FILTERS, severity: "low" }).length, 0);
+
+  // Multi-criteria combinations
+  const critEarthquakes = filterEvents(list, {
+    ...EMPTY_FILTERS,
+    provider: "usgs",
+    hazard: "earthquake",
+    severity: "critical",
+  });
+  assert.equal(critEarthquakes.length, 1);
+  assert.equal(critEarthquakes[0].id, "usgs-crit");
+
+  // Non-matching intersection
+  const noMatch = filterEvents(list, {
+    ...EMPTY_FILTERS,
+    provider: "gdacs",
+    hazard: "earthquake",
+  });
+  assert.equal(noMatch.length, 0);
+});
+
+test("timeframe and custom date filters bound event time accurately", () => {
+  const evPast = event("usgs", { magnitude: 5 }, {
+    id: "ev-past",
+    occurrence_at: "2026-10-15T12:00:00Z",
+  });
+  const evMid = event("usgs", { magnitude: 5 }, {
+    id: "ev-mid",
+    occurrence_at: "2026-11-01T12:00:00Z",
+  });
+  const evRecent = event("usgs", { magnitude: 5 }, {
+    id: "ev-recent",
+    occurrence_at: "2026-11-20T12:00:00Z",
+  });
+  const evNoTime = event("usgs", { magnitude: 5 }, {
+    id: "ev-notime",
+    occurrence_at: null,
+    first_detected_at: null,
+  });
+
+  const list = [evPast, evMid, evRecent, evNoTime];
+
+  // From date only (inclusive of whole day from 00:00:00.000Z)
+  const fromNov = filterEvents(list, { ...EMPTY_FILTERS, from: "2026-11-01" });
+  assert.equal(fromNov.length, 2);
+  assert.deepEqual(fromNov.map((e) => e.id), ["ev-mid", "ev-recent"]);
+
+  // To date only (inclusive of whole day until 23:59:59.999Z)
+  const toOct = filterEvents(list, { ...EMPTY_FILTERS, to: "2026-10-31" });
+  assert.equal(toOct.length, 1);
+  assert.equal(toOct[0].id, "ev-past");
+
+  // Bounded date range
+  const range = filterEvents(list, {
+    ...EMPTY_FILTERS,
+    from: "2026-10-20",
+    to: "2026-11-10",
+  });
+  assert.equal(range.length, 1);
+  assert.equal(range[0].id, "ev-mid");
+
+  // Invalid date string is ignored safely
+  const invalid = filterEvents(list, { ...EMPTY_FILTERS, from: "invalid-date" });
+  assert.equal(invalid.length, 4);
+});
+
+test("removable active filter chips state transitions and reset", () => {
+  const activeFilters = {
+    provider: "usgs",
+    hazard: "earthquake",
+    severity: "critical",
+    from: "2026-11-01",
+    to: "2026-11-20",
+    query: "Pinnacles",
+  };
+
+  assert.equal(hasActiveFilters(activeFilters), true);
+
+  // Removing individual filters returns clean sub-states
+  const withoutProvider = { ...activeFilters, provider: "all" };
+  assert.equal(withoutProvider.provider, "all");
+  assert.equal(hasActiveFilters(withoutProvider), true);
+
+  const withoutQuery = { ...activeFilters, query: "" };
+  assert.equal(withoutQuery.query, "");
+
+  const withoutDates = { ...activeFilters, from: "", to: "" };
+  assert.equal(withoutDates.from, "");
+  assert.equal(withoutDates.to, "");
+
+  // Full reset back to EMPTY_FILTERS
+  assert.equal(hasActiveFilters(EMPTY_FILTERS), false);
+});
+
+test("empty results and boundary conditions are handled gracefully", () => {
+  const ev = event("usgs", { magnitude: 5 });
+  const result = filterEvents([ev], { ...EMPTY_FILTERS, query: "nonexistent query string" });
+  assert.deepEqual(result, []);
+
+  const emptySource = filterEvents([], { ...EMPTY_FILTERS, query: "anything" });
+  assert.deepEqual(emptySource, []);
+});
+
+test("event freshness audit correctly classifies stale vs current records", () => {
+  // In a simulated or seeded dataset where source timestamps are older than 6 hours
+  const stale1 = event("usgs", {}, { freshness: "stale" });
+  const stale2 = event("gdacs", {}, { freshness: "stale" });
+  const stale3 = event("eonet", {}, { freshness: "stale" });
+
+  const summary = freshnessSummary([stale1, stale2, stale3]);
+  assert.equal(summary.current, 0);
+  assert.equal(summary.stale, 3);
+  assert.equal(summary.unknown, 0);
+});
+
+test("map inspection and event details payload integrity", () => {
+  const evWithCoords = event("usgs", { magnitude: 6.0 }, {
+    location: { label: "Off coast of Chile", latitude: -30.5, longitude: -71.4 },
+  });
+  const evWithoutCoords = event("eonet", {}, {
+    location: { label: null, latitude: null, longitude: null },
+  });
+
+  // Coordinates validation
+  assert.ok(evWithCoords.location.latitude !== null && evWithCoords.location.longitude !== null);
+  assert.ok(evWithoutCoords.location.latitude === null && evWithoutCoords.location.longitude === null);
+
+  // Provider attribution for inspection
+  assert.equal(formatProviderName(primaryProviderName(evWithCoords)), "USGS");
+  assert.equal(formatProviderName(primaryProviderName(evWithoutCoords)), "NASA EONET");
 });

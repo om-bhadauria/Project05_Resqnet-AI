@@ -14,9 +14,8 @@ Deliberate limits:
 * one active job at a time, enforced by a unique ``active_key`` column so the
   guard also holds across processes sharing one database;
 * a bounded per-provider cooldown after a completed job;
-* per-provider failures are recorded and never abort the remaining providers;
-* job rows are recovered to ``interrupted`` on the next startup because the
-  worker thread does not survive a restart.
+* provider failures are isolated, but ownership loss stops the worker;
+* startup recovery interrupts stale jobs only with unusable-owner evidence.
 
 The executor is injectable. Tests use a recording executor to advance jobs
 deterministically without threads or network access.
@@ -26,17 +25,30 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 import logging
 import math
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
+from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.core.database import Database, TransactionCommitError
-from app.core.models import RefreshJobModel, utc_now
+from app.core.models import AuditEventModel, RefreshJobModel
 from app.core.timeutil import ensure_utc, utc_timestamp
+from app.ingestion.leasing import (
+    GUARD_NOT_LEADER,
+    JobFence,
+    JobKind,
+    Lease,
+    LeaseClock,
+    LeaseStore,
+    WriteAuthority,
+    instance_lease_name,
+)
 from app.ingestion.service import IngestionService, ProviderRunSummary
 from app.sources.schemas import SourceErrorCategory
 
@@ -49,6 +61,73 @@ PROVIDER_PROGRESS_STATUSES = frozenset(
 )
 
 logger = logging.getLogger("resqnet.refresh")
+
+AUDIT_ENTITY_TYPE = "refresh_job"
+AUDIT_REQUESTED_ACTION = "ingestion.refresh.requested"
+AUDIT_COMPLETED_ACTION = "ingestion.refresh.completed"
+
+
+@dataclass(frozen=True)
+class RefreshActor:
+    """Authenticated operator responsible for one manual refresh trigger.
+
+    Only server-resolved identity is carried here; request headers and
+    credentials never reach the job store or the audit trail.
+    """
+
+    user_id: str
+    organization_id: str
+
+
+def _requested_audit(
+    job: RefreshJobModel,
+    actor: RefreshActor,
+    moment: datetime,
+) -> AuditEventModel:
+    return AuditEventModel(
+        organization_id=actor.organization_id,
+        actor_user_id=actor.user_id,
+        action=AUDIT_REQUESTED_ACTION,
+        entity_type=AUDIT_ENTITY_TYPE,
+        entity_id=job.id,
+        reason="Manual ingestion refresh requested",
+        details={
+            "trigger": job.trigger,
+            "job_id": job.id,
+            "requested_providers": ",".join(job.requested_providers or []),
+        },
+        created_at=moment,
+    )
+
+
+def _outcome_audit(
+    job: RefreshJobModel,
+    *,
+    actor_user_id: str | None,
+    organization_id: str | None,
+    moment: datetime,
+) -> AuditEventModel:
+    totals = dict(job.totals or {})
+    return AuditEventModel(
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action=AUDIT_COMPLETED_ACTION,
+        entity_type=AUDIT_ENTITY_TYPE,
+        entity_id=job.id,
+        reason="Manual ingestion refresh finished",
+        details={
+            "trigger": job.trigger,
+            "job_id": job.id,
+            "requested_providers": ",".join(job.requested_providers or []),
+            "outcome": job.status,
+            "providers_completed": str(totals.get("providers_completed", 0)),
+            "providers_failed": str(totals.get("providers_failed", 0)),
+            "received": str(totals.get("received", 0)),
+            "accepted": str(totals.get("accepted", 0)),
+            "rejected": str(totals.get("rejected", 0)),
+        },
+        created_at=moment,
+    )
 
 
 class RefreshJobNotFoundError(LookupError):
@@ -82,6 +161,24 @@ class RefreshCooldownError(RuntimeError):
 
 class RefreshStorageUnavailableError(RuntimeError):
     """The refresh job table is missing or cannot be read."""
+
+
+@dataclass(frozen=True)
+class RefreshExecution:
+    job_id: str
+    fence: JobFence
+    authority: WriteAuthority
+
+
+class RefreshFenceLostError(RuntimeError):
+    def __init__(
+        self,
+        observed_updated_at: datetime | None,
+        guard_failure: str | None = None,
+    ) -> None:
+        super().__init__("Refresh job ownership is no longer valid.")
+        self.observed_updated_at = observed_updated_at
+        self.guard_failure = guard_failure
 
 
 class ExecutorLike(Protocol):
@@ -198,30 +295,70 @@ class RefreshJobStore:
         database: Database,
         *,
         now_factory: Callable[[], datetime] | None = None,
+        lease_clock: LeaseClock | None = None,
+        liveness_ttl_seconds: int = 90,
     ) -> None:
+        if liveness_ttl_seconds <= 0:
+            raise ValueError("liveness_ttl_seconds must be positive")
         self._database = database
-        self._now = now_factory or (lambda: datetime.now(timezone.utc))
+        self.instance_id = str(uuid4())
+        self.leases = LeaseStore(database, clock=lease_clock)
+        self.liveness_ttl_seconds = liveness_ttl_seconds
+        self._now_factory = now_factory or self.leases.now
+
+    def now(self) -> datetime:
+        try:
+            return self._now_factory()
+        except SQLAlchemyError as exc:
+            raise RefreshStorageUnavailableError("Refresh job storage is unavailable.") from exc
+
+    def _liveness_in(self, session: Session) -> Lease:
+        name = instance_lease_name(self.instance_id)
+        lease = self.leases.acquire_in(
+            session, name, self.instance_id, ttl_seconds=self.liveness_ttl_seconds,
+        )
+        if lease is None:
+            current = self.leases.get_in(session, name)
+            if current is not None:
+                lease = self.leases.renew_in(
+                    session, name, self.instance_id, version=current.version,
+                    ttl_seconds=self.liveness_ttl_seconds,
+                )
+        if lease is None:
+            raise RefreshStorageUnavailableError("Refresh instance authority is unavailable.")
+        return lease
+
+    def initialize_liveness(self) -> None:
+        try:
+            with self._database.transaction() as session:
+                self._liveness_in(session)
+        except (TransactionCommitError, SQLAlchemyError) as exc:
+            raise RefreshStorageUnavailableError("Refresh job storage is unavailable.") from exc
 
     def create(
         self,
         provider_ids: Sequence[str],
-    ) -> dict[str, Any]:
-        now = self._now()
+        *,
+        actor: RefreshActor | None = None,
+    ) -> tuple[dict[str, Any], RefreshExecution]:
+        now = self.now()
         providers = [_initial_provider(provider_id) for provider_id in provider_ids]
-        job = RefreshJobModel(
-            status="queued",
-            trigger="manual",
-            requested_providers=list(provider_ids),
-            providers=providers,
-            totals=_empty_totals(providers),
-            active_key=ACTIVE_KEY,
-            requested_at=now,
-            created_at=now,
-            updated_at=now,
-        )
-
         try:
             with self._database.transaction() as session:
+                lease = self._liveness_in(session)
+                fence = JobFence.manual(owner_id=self.instance_id, owner_epoch=lease.version)
+                authority = WriteAuthority.manual(
+                    instance_id=self.instance_id, liveness_epoch=lease.version,
+                )
+                job = RefreshJobModel(
+                    status="queued", trigger="manual",
+                    owner_kind=fence.kind.value, owner_id=fence.owner_id,
+                    owner_epoch=fence.owner_epoch, scheduler_epoch=None,
+                    requested_providers=list(provider_ids), providers=providers,
+                    totals=_empty_totals(providers), active_key=ACTIVE_KEY,
+                    heartbeat_at=lease.heartbeat_at,
+                    requested_at=now, created_at=now, updated_at=now,
+                )
                 active = session.scalars(
                     select(RefreshJobModel).where(
                         RefreshJobModel.active_key == ACTIVE_KEY
@@ -253,7 +390,12 @@ class RefreshJobStore:
                     # Another process won the single-flight race.
                     raise _ConflictAfterRace() from exc
                 session.refresh(job)
-                return _job_dict(job)
+                if actor is not None:
+                    # The trigger audit commits in the same transaction as the
+                    # job row: a rejected or rolled-back request leaves neither.
+                    session.add(_requested_audit(job, actor, now))
+                    session.flush()
+                return _job_dict(job), RefreshExecution(job.id, fence, authority)
         except _ConflictAfterRace:
             active = self.active()
             raise RefreshConflictError(active or {}) from None
@@ -329,18 +471,17 @@ class RefreshJobStore:
                 "Refresh job storage is unavailable."
             ) from exc
 
-    def mark_running(self, job_id: str) -> None:
-        now = self._now()
+    def mark_running(self, execution: RefreshExecution) -> None:
+        now = self.now()
 
         def update(row: RefreshJobModel) -> None:
             row.status = "running"
             row.started_at = now
-            row.heartbeat_at = now
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=frozenset({"queued"}))
 
-    def mark_provider_running(self, job_id: str, provider_id: str) -> None:
-        now = self._now()
+    def mark_provider_running(self, execution: RefreshExecution, provider_id: str) -> None:
+        now = self.now()
 
         def update(row: RefreshJobModel) -> None:
             providers = [dict(item) for item in (row.providers or [])]
@@ -349,16 +490,14 @@ class RefreshJobStore:
                     provider["status"] = "running"
                     provider["started_at"] = utc_timestamp(now)
             row.providers = providers
-            row.heartbeat_at = now
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=frozenset({"running"}))
 
     def record_provider_result(
         self,
-        job_id: str,
+        execution: RefreshExecution,
         summary: ProviderRunSummary,
     ) -> None:
-        now = self._now()
         entry = {
             "provider_id": summary.provider_id,
             "status": summary.status,
@@ -384,17 +523,16 @@ class RefreshJobStore:
                 providers.append(entry)
             row.providers = providers
             row.totals = totals_for(providers)
-            row.heartbeat_at = now
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=frozenset({"running"}))
 
     def record_provider_failure(
         self,
-        job_id: str,
+        execution: RefreshExecution,
         provider_id: str,
         detail: str,
     ) -> None:
-        now = self._now()
+        now = self.now()
         detail = _safe_detail(detail) or "refresh worker failed"
 
         def update(row: RefreshJobModel) -> None:
@@ -411,12 +549,16 @@ class RefreshJobStore:
                     break
             row.providers = providers
             row.totals = totals_for(providers)
-            row.heartbeat_at = now
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=frozenset({"running"}))
 
-    def finish(self, job_id: str, *, cooldown_seconds: int) -> dict[str, Any] | None:
-        now = self._now()
+    def finish(
+        self,
+        execution: RefreshExecution,
+        *,
+        cooldown_seconds: int,
+    ) -> dict[str, Any]:
+        now = self.now()
         result: dict[str, Any] | None = None
 
         def update(row: RefreshJobModel) -> None:
@@ -426,7 +568,6 @@ class RefreshJobStore:
             row.totals = totals_for(providers)
             row.status = _job_status(providers)
             row.finished_at = now
-            row.heartbeat_at = now
             row.active_key = None
             if cooldown_seconds > 0:
                 row.cooldown_until = now + timedelta(seconds=cooldown_seconds)
@@ -442,18 +583,27 @@ class RefreshJobStore:
                 row.error_detail = None
             result = _job_dict(row)
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=ACTIVE_STATUSES)
+        assert result is not None
         return result
 
-    def fail_unstarted(self, job_id: str, detail: str) -> dict[str, Any] | None:
-        """Close a job whose worker could not be scheduled."""
-
-        now = self._now()
+    def fail_unstarted(
+        self,
+        execution: RefreshExecution,
+        detail: str,
+        *,
+        expected_status: Literal["queued", "running"] = "queued",
+    ) -> dict[str, Any]:
+        if expected_status not in ACTIVE_STATUSES:
+            raise ValueError("Initialization failure requires an active status.")
+        now = self.now()
         result: dict[str, Any] | None = None
 
         def update(row: RefreshJobModel) -> None:
             nonlocal result
             providers = [dict(item) for item in (row.providers or [])]
+            if any(provider.get("status") != "pending" for provider in providers):
+                raise RefreshFenceLostError(row.updated_at)
             for index, provider in enumerate(providers):
                 if provider.get("status") in ACTIVE_STATUSES | {"pending"}:
                     providers[index] = {
@@ -467,75 +617,51 @@ class RefreshJobStore:
             row.totals = totals_for(providers)
             row.status = "failed"
             row.finished_at = now
-            row.heartbeat_at = now
             row.active_key = None
             row.error_category = SourceErrorCategory.unknown.value
             row.error_detail = _safe_detail(detail)
             result = _job_dict(row)
 
-        self._update(job_id, update)
+        self._update(execution, update, expected_statuses=frozenset({expected_status}))
+        assert result is not None
         return result
-
-    def recover_interrupted(self) -> int:
-        """Mark jobs left queued/running by a previous process as interrupted."""
-
-        now = self._now()
-        recovered = 0
-
-        try:
-            with self._database.transaction() as session:
-                rows = session.scalars(
-                    select(RefreshJobModel).where(
-                        (RefreshJobModel.active_key.is_not(None))
-                        | (RefreshJobModel.status.in_(tuple(ACTIVE_STATUSES)))
-                    )
-                ).all()
-                for row in rows:
-                    providers = [dict(item) for item in (row.providers or [])]
-                    for index, provider in enumerate(providers):
-                        if provider.get("status") in {"pending", "running"}:
-                            providers[index] = {
-                                **provider,
-                                "status": "failed",
-                                "error_category": SourceErrorCategory.unknown.value,
-                                "error_detail": (
-                                    "provider did not finish before the server restarted"
-                                ),
-                                "finished_at": (
-                                    provider.get("finished_at") or utc_timestamp(now)
-                                ),
-                            }
-                    row.providers = providers
-                    row.totals = totals_for(providers)
-                    row.status = "interrupted"
-                    row.finished_at = row.finished_at or now
-                    row.heartbeat_at = now
-                    row.active_key = None
-                    row.error_category = SourceErrorCategory.unknown.value
-                    row.error_detail = (
-                        "refresh job was interrupted by a server restart"
-                    )
-                    recovered += 1
-            return recovered
-        except (TransactionCommitError, SQLAlchemyError) as exc:
-            raise RefreshStorageUnavailableError(
-                "Refresh job storage is unavailable."
-            ) from exc
 
     def _update(
         self,
-        job_id: str,
+        execution: RefreshExecution,
         mutate: Callable[[RefreshJobModel], None],
+        *,
+        expected_statuses: frozenset[str],
     ) -> None:
+        # Runtime import keeps the foundation's shared state helpers acyclic.
+        from app.ingestion.job_fencing import WRITABLE_JOB_COLUMNS, fenced_job_update
+
         try:
-            with self._database.transaction() as session:
-                row = session.get(RefreshJobModel, job_id)
+            with self._database.session() as session:
+                row = session.get(RefreshJobModel, execution.job_id)
                 if row is None:
-                    return
-                mutate(row)
+                    raise RefreshFenceLostError(None)
+                observed_updated_at = row.updated_at
+                if row.active_key != ACTIVE_KEY or row.status not in expected_statuses:
+                    raise RefreshFenceLostError(observed_updated_at)
+                session.expunge(row)
+            mutate(row)
+            values = {
+                column: getattr(row, column)
+                for column in WRITABLE_JOB_COLUMNS if column != "active_key"
+            }
+            if row.active_key is None:
+                values["active_key"] = None
+            result = fenced_job_update(
+                self._database, self.leases, execution.authority, execution.fence,
+                execution.job_id, expected_statuses=expected_statuses, values=values,
+                observed_updated_at=observed_updated_at,
+                liveness_ttl_seconds=self.liveness_ttl_seconds,
+                scheduler_ttl_seconds=self.liveness_ttl_seconds,
+            )
+            if not result.applied:
+                raise RefreshFenceLostError(observed_updated_at, result.guard_failure)
         except (TransactionCommitError, SQLAlchemyError) as exc:
-            # Progress bookkeeping must not turn a completed provider run into
-            # a crash. The caller logs and continues with remaining providers.
             raise RefreshStorageUnavailableError(
                 "Refresh job storage is unavailable."
             ) from exc
@@ -562,6 +688,8 @@ class RefreshService:
         cooldown_seconds: int = 30,
         now_factory: Callable[[], datetime] | None = None,
         executor: ExecutorLike | None = None,
+        lease_clock: LeaseClock | None = None,
+        liveness_ttl_seconds: int = 90,
     ) -> None:
         if not provider_ids:
             raise ValueError("at least one provider must be registered")
@@ -571,8 +699,11 @@ class RefreshService:
         self._ingestion_factory = ingestion_factory
         self._provider_ids = tuple(dict.fromkeys(provider_ids))
         self._cooldown_seconds = cooldown_seconds
-        self._now = now_factory or (lambda: datetime.now(timezone.utc))
-        self._store = RefreshJobStore(database, now_factory=self._now)
+        self._lease_clock = lease_clock
+        self._store = RefreshJobStore(
+            database, now_factory=now_factory, lease_clock=lease_clock,
+            liveness_ttl_seconds=liveness_ttl_seconds,
+        )
         self._owns_executor = executor is None
         self._executor: ExecutorLike = executor or ThreadPoolExecutor(
             max_workers=1,
@@ -593,12 +724,17 @@ class RefreshService:
         service = self._ingestion_factory()
         return service.register_providers()
 
-    def start(self, provider_ids: Sequence[str] | None = None) -> dict[str, Any]:
+    def start(
+        self,
+        provider_ids: Sequence[str] | None = None,
+        *,
+        actor: RefreshActor | None = None,
+    ) -> dict[str, Any]:
         requested = self._validate(provider_ids)
-        job = self._store.create(requested)
-        job_id = str(job["id"])
+        job, execution = self._store.create(requested, actor=actor)
+        job_id = execution.job_id
         try:
-            self._executor.submit(self._execute, job_id, requested)
+            self._executor.submit(self._execute, execution, requested)
         except Exception as exc:  # pragma: no cover - executor misconfiguration
             logger.warning(
                 "Refresh worker could not be scheduled (job=%s, error=%s)",
@@ -607,10 +743,9 @@ class RefreshService:
             )
             try:
                 self._store.fail_unstarted(
-                    job_id,
-                    "refresh worker could not be scheduled",
+                    execution, "refresh worker could not be scheduled",
                 )
-            except RefreshStorageUnavailableError:
+            except (RefreshStorageUnavailableError, RefreshFenceLostError):
                 pass
             raise RefreshStorageUnavailableError(
                 "The refresh worker is unavailable."
@@ -631,7 +766,7 @@ class RefreshService:
     def status(self) -> dict[str, Any]:
         active = self._store.active()
         latest = self._store.latest()
-        now = self._now()
+        now = self._store.now()
         cooldown_source = latest
         if cooldown_source is None or cooldown_source.get("cooldown_until") is None:
             remaining = 0
@@ -654,8 +789,20 @@ class RefreshService:
             ),
         }
 
+    def initialize(self) -> int:
+        self._store.initialize_liveness()
+        return self.recover_interrupted()
+
     def recover_interrupted(self) -> int:
-        return self._store.recover_interrupted()
+        from app.ingestion.recovery import RecoveryOutcome, RefreshJobRecovery
+
+        try:
+            result = RefreshJobRecovery(self._database, clock=self._lease_clock).sweep()
+            if any(outcome is RecoveryOutcome.STORAGE_ERROR for _, outcome in result.outcomes):
+                raise RefreshStorageUnavailableError("Refresh recovery storage is unavailable.")
+            return result.recovered
+        except (TransactionCommitError, SQLAlchemyError) as exc:
+            raise RefreshStorageUnavailableError("Refresh job storage is unavailable.") from exc
 
     def close(self) -> None:
         if self._owns_executor:
@@ -685,72 +832,72 @@ class RefreshService:
             raise InvalidRefreshRequestError("at least one provider is required")
         return tuple(requested)
 
-    def _execute(self, job_id: str, provider_ids: Sequence[str]) -> None:
+    def _execute(
+        self,
+        execution: RefreshExecution,
+        provider_ids: Sequence[str],
+    ) -> None:
+        job_id = execution.job_id
         try:
-            self._store.mark_running(job_id)
-        except RefreshStorageUnavailableError:
-            logger.warning("Refresh job start could not be recorded (job=%s)", job_id)
-            return
-
-        try:
-            service = self._ingestion_factory()
-        except Exception as exc:  # pragma: no cover - misconfiguration
-            logger.warning(
-                "Refresh worker could not be built (job=%s, error=%s)",
-                job_id,
-                type(exc).__name__,
-            )
+            self._store.mark_running(execution)
             try:
-                self._store.fail_unstarted(
-                    job_id,
-                    "refresh worker could not be built",
-                )
-            except RefreshStorageUnavailableError:
-                logger.warning(
-                    "Refresh job failure could not be recorded (job=%s)",
-                    job_id,
-                )
-            return
-
-        for provider_id in provider_ids:
-            try:
-                self._store.mark_provider_running(job_id, provider_id)
-                summary = service.run(provider_id)
+                service = self._ingestion_factory()
             except Exception as exc:
                 logger.warning(
-                    "Refresh provider run failed (job=%s, provider=%s, error=%s)",
+                    "Refresh worker could not be built (job=%s, error=%s)",
                     job_id,
-                    provider_id,
                     type(exc).__name__,
                 )
+                self._store.fail_unstarted(
+                    execution, "refresh worker could not be built", expected_status="running",
+                )
+                return
+
+            for provider_id in provider_ids:
+                self._store.mark_provider_running(execution, provider_id)
                 try:
-                    self._store.record_provider_failure(
+                    summary = service.run(provider_id)
+                except Exception as exc:
+                    logger.warning(
+                        "Refresh provider run failed (job=%s, provider=%s, error=%s)",
                         job_id,
                         provider_id,
-                        "unexpected refresh worker error",
+                        type(exc).__name__,
                     )
-                except RefreshStorageUnavailableError:
-                    logger.warning(
-                        "Refresh progress could not be recorded (job=%s)",
-                        job_id,
+                    self._store.record_provider_failure(
+                        execution, provider_id, "unexpected refresh worker error",
                     )
-                continue
-            try:
-                self._store.record_provider_result(job_id, summary)
-            except RefreshStorageUnavailableError:
-                logger.warning(
-                    "Refresh progress could not be recorded (job=%s, provider=%s)",
-                    job_id,
-                    provider_id,
-                )
+                else:
+                    self._store.record_provider_result(execution, summary)
 
-        self._finish_safely(job_id)
-
-    def _finish_safely(self, job_id: str) -> None:
-        try:
-            self._store.finish(job_id, cooldown_seconds=self._cooldown_seconds)
+            self._store.finish(execution, cooldown_seconds=self._cooldown_seconds)
+        except RefreshFenceLostError as exc:
+            self._handle_fence_loss(execution, exc)
         except RefreshStorageUnavailableError:
-            logger.warning("Refresh job completion could not be recorded (job=%s)", job_id)
+            logger.warning("Refresh job write unavailable; worker stopped (job=%s)", job_id)
+
+    def _handle_fence_loss(
+        self,
+        execution: RefreshExecution,
+        error: RefreshFenceLostError,
+    ) -> None:
+        logger.warning("Refresh job ownership lost; worker stopped (job=%s)", execution.job_id)
+        if (
+            execution.fence.kind is not JobKind.SCHEDULED
+            or error.guard_failure != GUARD_NOT_LEADER
+            or error.observed_updated_at is None
+        ):
+            return
+        from app.ingestion.job_fencing import abandon_after_leadership_loss
+
+        try:
+            abandon_after_leadership_loss(
+                self._database, self._store.leases, execution.fence, execution.job_id,
+                observed_updated_at=error.observed_updated_at,
+                liveness_ttl_seconds=self._store.liveness_ttl_seconds,
+            )
+        except (TransactionCommitError, SQLAlchemyError):
+            logger.warning("Refresh job abandonment unavailable (job=%s)", execution.job_id)
 
 
 def build_refresh_service(
@@ -772,8 +919,12 @@ def build_refresh_service(
 
 __all__ = [
     "ACTIVE_STATUSES",
+    "AUDIT_COMPLETED_ACTION",
+    "AUDIT_ENTITY_TYPE",
+    "AUDIT_REQUESTED_ACTION",
     "ExecutorLike",
     "InvalidRefreshRequestError",
+    "RefreshActor",
     "RefreshCooldownError",
     "RefreshConflictError",
     "RefreshJobNotFoundError",

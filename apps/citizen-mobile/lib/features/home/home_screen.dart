@@ -19,6 +19,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenTab,
     required this.onOpenNearby,
     required this.onOpenEmergencyInfo,
+    this.onOpenAlerts,
     required this.onOpenGlobe,
     required this.onViewStatus,
   });
@@ -30,6 +31,7 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<int> onOpenTab;
   final VoidCallback onOpenNearby;
   final VoidCallback onOpenEmergencyInfo;
+  final VoidCallback? onOpenAlerts;
   final VoidCallback onOpenGlobe;
   final ValueChanged<String> onViewStatus;
 
@@ -194,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView(
             key: const PageStorageKey("homeDashboard"),
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
             children: [
               _Header(
                 sessionManager: widget.sessionManager,
@@ -202,12 +204,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 onNotifications: _notificationsUnavailable,
                 onProfile: () => widget.onOpenTab(4),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               _Greeting(
                 sessionManager: widget.sessionManager,
                 isDemo: widget.isDemo,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               if (widget.isDemo)
                 const _DemoBanner()
               else
@@ -216,9 +218,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       "Prototype · reports start unverified and never trigger emergency dispatch.",
                 ),
               if (!widget.isDemo) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 _GlobeHero(onOpenGlobe: widget.onOpenGlobe),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 _SituationSummary(
                   eventsValue: _summaryEventsValue(),
                   incidentsValue: _summaryIncidentsValue(),
@@ -247,6 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onEvents: () => widget.onOpenTab(1),
                 onMyReports: () => widget.onOpenTab(3),
                 onEmergencyInfo: widget.onOpenEmergencyInfo,
+                onAlerts: widget.onOpenAlerts,
               ),
               const SizedBox(height: 22),
               AppSectionHeader(
@@ -426,36 +429,39 @@ class _Header extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 42,
-          height: 42,
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
-            color: const Color(0x1F60D6FF),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: const Color(0xFF2D5E78)),
+            color: const Color(0x1F68C4E2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0x4068C4E2)),
           ),
           child: const Icon(
             Icons.crisis_alert,
             color: AppColors.accent,
-            size: 23,
+            size: 22,
           ),
         ),
-        const SizedBox(width: 11),
+        const SizedBox(width: 10),
         const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 "RESQNET AI",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 16.5,
+                  fontSize: 16,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: 1.2,
+                  letterSpacing: 1.1,
+                  color: AppColors.textPrimary,
                 ),
               ),
               Text(
                 "CITIZEN",
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.6,
                   color: AppColors.muted,
@@ -468,7 +474,7 @@ class _Header extends StatelessWidget {
           key: const Key("homeNotificationsButton"),
           tooltip: "Notifications (not available in this phase)",
           onPressed: onNotifications,
-          icon: const Icon(Icons.notifications_none),
+          icon: const Icon(Icons.notifications_none, color: AppColors.textSecondary),
         ),
         const SizedBox(width: 2),
         _AccountChip(
@@ -518,18 +524,24 @@ class _AccountChip extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColors.surfaceInset,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(
+                color: signedIn ? const Color(0x405FB99C) : AppColors.border,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.9,
-                    color: AppColors.accent,
+                    color: isDemo
+                        ? AppColors.demo
+                        : signedIn
+                        ? AppColors.success
+                        : AppColors.accent,
                   ),
                 ),
                 const SizedBox(height: 1),
@@ -603,56 +615,71 @@ class _GlobeHero extends StatelessWidget {
     return Container(
       key: const Key("homeGlobeHero"),
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF14344A), Color(0xFF102337)],
+          colors: [Color(0xFF0F263D), Color(0xFF091626)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF2D5E78)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x5568C4E2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 14,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
-              Icon(Icons.travel_explore, color: AppColors.accent, size: 26),
-              SizedBox(width: 9),
+              Icon(Icons.travel_explore, color: AppColors.accent, size: 24),
+              SizedBox(width: 8),
               Expanded(
                 child: Text(
                   "Interactive 3D globe",
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
                 ),
               ),
               StatusBadge(label: "PUBLIC MARKERS", tone: BadgeTone.accent),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           const Text(
             "Explore official disaster events and privacy-reduced public reports on a MapLibre globe.",
             style: TextStyle(
               color: AppColors.textSecondary,
               fontSize: 13,
-              height: 1.45,
+              height: 1.4,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           const Text(
             "The map renders in a restricted viewer and receives public data only. No bearer token is shared with it.",
             style: TextStyle(
               color: AppColors.muted,
               fontSize: 11.5,
-              height: 1.45,
+              height: 1.4,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           FilledButton.icon(
             key: const Key("quickGlobe"),
             onPressed: onOpenGlobe,
-            icon: const Icon(Icons.public),
+            icon: const Icon(Icons.public, size: 18),
             label: const Text("Open 3D globe"),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.accent,
+              foregroundColor: AppColors.scaffold,
+              textStyle: const TextStyle(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.3,
+              ),
+            ),
           ),
         ],
       ),
@@ -676,7 +703,10 @@ class _SituationSummary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const AppSectionHeader(title: "Public situation summary"),
+          const AppSectionHeader(
+            title: "Public situation summary",
+            subtitle: "Real-time telemetry and incident metrics",
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -689,7 +719,7 @@ class _SituationSummary extends StatelessWidget {
               ),
               Container(
                 width: 1,
-                height: 46,
+                height: 48,
                 color: AppColors.border,
               ),
               Expanded(
@@ -728,27 +758,32 @@ class _SummaryMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w900,
-            color: AppColors.accent,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              color: AppColors.accent,
+              letterSpacing: -0.5,
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            color: AppColors.muted,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
+          const SizedBox(height: 3),
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -801,6 +836,7 @@ class _QuickActions extends StatelessWidget {
     required this.onEvents,
     required this.onMyReports,
     required this.onEmergencyInfo,
+    this.onAlerts,
   });
 
   final VoidCallback onReport;
@@ -808,6 +844,7 @@ class _QuickActions extends StatelessWidget {
   final VoidCallback onEvents;
   final VoidCallback onMyReports;
   final VoidCallback onEmergencyInfo;
+  final VoidCallback? onAlerts;
 
   @override
   Widget build(BuildContext context) {
@@ -855,6 +892,15 @@ class _QuickActions extends StatelessWidget {
               onTap: onEmergencyInfo,
               tone: AppColors.warning,
             ),
+            if (onAlerts != null)
+              _ActionTile(
+                width: tileWidth,
+                key: const Key("quickGeoAlerts"),
+                icon: Icons.crisis_alert_outlined,
+                label: "Disaster alerts",
+                onTap: onAlerts!,
+                tone: AppColors.error,
+              ),
           ],
         );
       },
@@ -882,21 +928,30 @@ class _ActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
-      height: 100,
+      height: 106,
       child: SectionCard(
         onTap: onTap,
         padding: const EdgeInsets.all(13),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: tone, size: 22),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: tone.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: tone.withValues(alpha: 0.25)),
+              ),
+              child: Icon(icon, color: tone, size: 18),
+            ),
             const Spacer(),
             Text(
               label,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 13.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w800,
                 height: 1.25,
               ),

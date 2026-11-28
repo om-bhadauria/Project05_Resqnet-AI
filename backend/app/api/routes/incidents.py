@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -28,6 +29,8 @@ from app.incidents.schemas import (
     IncidentCreate,
     IncidentEnvelope,
     IncidentListEnvelope,
+    IncidentSatelliteEvidenceEnvelope,
+    IncidentSatelliteEvidenceResponse,
     IncidentTimelineEnvelope,
     MyIncidentListEnvelope,
     ObservedStatusTransitionRequest,
@@ -269,4 +272,110 @@ def incident_audit(
         data=[AuditEventResponse(id=item.id, action=item.action, entity_type=item.entity_type, entity_id=item.entity_id, actor_user_id=item.actor_user_id, reason=item.reason, details=item.details, created_at=item.created_at) for item in events],
         meta=ResponseMeta(request_id=request.state.request_id),
     )
+
+
+@router.get("/{incident_id}/satellite-evidence", response_model=IncidentSatelliteEvidenceEnvelope)
+def get_incident_satellite_evidence(
+    incident_id: UUID,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+) -> IncidentSatelliteEvidenceEnvelope:
+    from datetime import timezone
+    from fastapi import HTTPException
+    from app.core.models import IncidentModel
+    from app.risk_engine.service import _find_satellite_evidence_for_point, get_point_risk_assessment
+    from app.api.routes.weather import get_weather_service
+
+    incident = session.get(IncidentModel, str(incident_id))
+    if not incident or incident.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+
+    lat = incident.latitude
+    lon = incident.longitude
+    sat_status = "unavailable"
+    water_detected = False
+    evidence_category = "satellite_unavailable"
+    sensor = None
+    mission = None
+    observed_at = None
+    area_km2 = None
+    confidence = None
+    baseline_status = None
+    scl_status = None
+    valid_coverage = None
+    point_score = None
+    point_level = None
+    limitations: list[str] = []
+
+    if lat is not None and lon is not None:
+        now = datetime.now(timezone.utc)
+        sat_ev = _find_satellite_evidence_for_point(session, lat, lon, now)
+        if sat_ev and sat_ev.available:
+            sat_status = "available"
+            water_detected = sat_ev.flood_detected
+            evidence_category = (
+                sat_ev.evidence_category
+                if sat_ev.evidence_category
+                in (
+                    "surface_water_observation",
+                    "potential_flood_change",
+                    "validated_flood_evidence",
+                    "baseline_unavailable",
+                    "satellite_unavailable",
+                )
+                else "surface_water_observation"
+            )
+            sensor = sat_ev.sensor
+            mission = sat_ev.mission
+            observed_at = sat_ev.observed_at
+            area_km2 = sat_ev.area_km2
+            confidence = sat_ev.confidence
+            baseline_status = sat_ev.baseline_status
+            scl_status = sat_ev.scl_status
+            valid_coverage = sat_ev.valid_coverage_percent
+            limitations = list(sat_ev.limitations)
+        else:
+            limitations = ["No overlapping satellite flood extent currently covers this point."]
+
+        weather_svc = get_weather_service(request)
+        try:
+            pt_risk = get_point_risk_assessment(
+                session=session,
+                weather_service=weather_svc,
+                latitude=lat,
+                longitude=lon,
+                now=now,
+            )
+            if pt_risk and pt_risk.features:
+                prop = pt_risk.features[0].properties
+                point_score = prop.score
+                point_level = prop.risk_level
+        except Exception:
+            pass
+
+    response_data = IncidentSatelliteEvidenceResponse(
+        incident_id=incident_id,
+        latitude=lat or 0.0,
+        longitude=lon or 0.0,
+        satellite_status=sat_status,
+        water_detected=water_detected,
+        evidence_category=evidence_category,
+        sensor=sensor,
+        mission=mission,
+        observed_at=observed_at,
+        area_km2=area_km2,
+        confidence=confidence,
+        baseline_status=baseline_status,
+        scl_status=scl_status,
+        valid_coverage_percent=valid_coverage,
+        point_risk_score=point_score,
+        point_risk_level=point_level,
+        limitations=limitations,
+    )
+    return IncidentSatelliteEvidenceEnvelope(
+        data=response_data,
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
 

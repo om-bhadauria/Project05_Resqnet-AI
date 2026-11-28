@@ -40,7 +40,9 @@ export type IconName =
   | "chevron"
   | "panel-left"
   | "copy"
-  | "share";
+  | "share"
+  | "key"
+  | "logout";
 
 export type PagePath =
   | "/overview"
@@ -55,7 +57,9 @@ export type PagePath =
   | "/wildfire"
   | "/analytics"
   | "/reports"
-  | "/risk";
+  | "/risk"
+  | "/satellite"
+  | "/operator";
 
 export interface NavItem {
   id: string;
@@ -86,6 +90,7 @@ export const ENABLED_PATHS: ReadonlySet<string> = new Set<PagePath>([
   "/analytics",
   "/reports",
   "/risk",
+  "/satellite",
 ]);
 
 export const MODULE_UNAVAILABLE_MESSAGE =
@@ -178,9 +183,9 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       item(
         "satellite",
         "Satellite Intelligence",
-        "",
+        "/satellite",
         "satellite",
-        "Satellite-derived analysis is not implemented in this phase.",
+        "End-to-end AOI workflow: area selection, scene discovery, acquisition, processing, and analysis results with provenance.",
       ),
       item(
         "ai",
@@ -315,6 +320,8 @@ export const PAGE_TITLES: Record<PagePath, string> = {
   "/analytics": "Analytics & Insights",
   "/reports": "Reports & History",
   "/risk": "AI Risk Analysis",
+  "/satellite": "Satellite Intelligence",
+  "/operator": "Operator Access",
 };
 
 export function isPagePath(path: string): path is PagePath {

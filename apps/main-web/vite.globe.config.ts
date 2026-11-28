@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import path from "path";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -12,6 +13,11 @@ export default defineConfig({
   root: fileURLToPath(new URL("./globe-webview", import.meta.url)),
   base: "./",
   plugins: [react()],
+  resolve: {
+    alias: {
+      "@resqnet/web-geospatial": path.resolve(__dirname, "../../packages/web-geospatial/src"),
+    },
+  },
   build: {
     outDir: fileURLToPath(new URL("./dist-globe", import.meta.url)),
     emptyOutDir: true,

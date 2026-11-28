@@ -1,23 +1,28 @@
 import "package:flutter/material.dart";
 
 abstract final class AppColors {
-  static const scaffold = Color(0xFF0C1524);
-  static const surface = Color(0xFF172438);
-  static const surfaceRaised = Color(0xFF1D3047);
-  static const surfaceInset = Color(0xFF0F1C2C);
-  static const border = Color(0xFF2B4358);
-  static const accent = Color(0xFF60D6FF);
-  static const accentInk = Color(0xFF06121E);
-  static const warning = Color(0xFFFFB84D);
-  static const warningInk = Color(0xFF201400);
+  static const scaffold = Color(0xFF070C14);
+  static const surface = Color(0xFF0E1726);
+  static const surfaceRaised = Color(0xFF142236);
+  static const surfaceInset = Color(0xFF0A121F);
+  static const border = Color(0xFF1C2E44);
+  static const borderHighlight = Color(0x3368C4E2);
+  static const accent = Color(0xFF68C4E2);
+  static const accentSoft = Color(0x1F68C4E2);
+  static const accentInk = Color(0xFF061017);
+  static const warning = Color(0xFFE0A24E);
+  static const warningSoft = Color(0x1FE0A24E);
+  static const warningInk = Color(0xFF1F1402);
   static const error = Color(0xFFFF5B65);
+  static const errorSoft = Color(0x1FFF5B65);
   static const errorInk = Color(0xFF2B0004);
-  static const textPrimary = Color(0xFFEAF3FA);
-  static const textSecondary = Color(0xFFB8CAD9);
-  static const muted = Color(0xFF88A2B8);
-  static const success = Color(0xFF6FE3A8);
+  static const textPrimary = Color(0xFFF0F6FC);
+  static const textSecondary = Color(0xFF9CB3C9);
+  static const muted = Color(0xFF6B869E);
+  static const success = Color(0xFF5FB99C);
+  static const successSoft = Color(0x1F5FB99C);
   static const demo = Color(0xFFFFD18A);
-  static const nav = Color(0xFF0F1B2C);
+  static const nav = Color(0xFF060B12);
 }
 
 ThemeData buildCitizenTheme() {
@@ -147,7 +152,7 @@ ThemeData buildCitizenTheme() {
     navigationBarTheme: NavigationBarThemeData(
       height: 72,
       backgroundColor: AppColors.nav,
-      indicatorColor: const Color(0xFF1C3B55),
+      indicatorColor: const Color(0x2668C4E2),
       elevation: 0,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {

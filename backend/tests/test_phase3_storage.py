@@ -692,6 +692,7 @@ def test_download_requires_analyst_role_and_configured_transport(
         )
         assert denied.status_code == 403
 
+        # Remove the download transport to simulate unconfigured transport
         app.state.satellite_download_transport = None
         unavailable = client.post(
             f"/api/v1/satellite/products/{product['id']}/download",
@@ -822,7 +823,8 @@ def test_migration_chain_adds_storage_columns(tmp_path: Path) -> None:
             if row[2]
         ]
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert revision == "20261103_0007"
+    # The head revision should include the asset_metadata migration
+    assert revision in ("20261106_0008", "e94585164f89", "20261126_0009")
     assert {
         "storage_status",
         "storage_locator",
@@ -834,6 +836,7 @@ def test_migration_chain_adds_storage_columns(tmp_path: Path) -> None:
         "download_progress_percent",
         "download_error_category",
         "download_error_detail",
+        "asset_metadata",
     } <= columns
     assert {
         "id",

@@ -7,6 +7,11 @@
  */
 
 import { ApiError, errorMessage, isAbortError } from "./api";
+import {
+  OPERATOR_FORBIDDEN_MESSAGE,
+  OPERATOR_SESSION_EXPIRED_MESSAGE,
+  OPERATOR_SIGN_IN_REQUIRED_MESSAGE,
+} from "./operatorSession";
 import type {
   Envelope,
   RefreshJob,
@@ -199,7 +204,16 @@ export function refreshDisabledReason(
 }
 
 export function describeRefreshError(error: unknown): string {
+  if (error instanceof RefreshAuthRequiredError) {
+    return error.message;
+  }
   if (error instanceof ApiError) {
+    if (error.status === 401) {
+      return OPERATOR_SESSION_EXPIRED_MESSAGE;
+    }
+    if (error.status === 403) {
+      return OPERATOR_FORBIDDEN_MESSAGE;
+    }
     if (error.status === 409) {
       return "A live refresh is already running. Wait for it to finish.";
     }
@@ -225,12 +239,29 @@ export function describeRefreshError(error: unknown): string {
 export interface RefreshApi {
   post<T>(
     path: string,
-    options?: { body?: unknown; signal?: AbortSignal; retries?: number },
+    options?: {
+      body?: unknown;
+      signal?: AbortSignal;
+      retries?: number;
+      token?: string;
+    },
   ): Promise<T>;
   get<T>(
     path: string,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; token?: string },
   ): Promise<T>;
+}
+
+/**
+ * Raised before any request when the browser has no usable operator token.
+ * The refresh API is never called anonymously, so the server sees no 401 for
+ * a public visitor.
+ */
+export class RefreshAuthRequiredError extends Error {
+  constructor(message: string = OPERATOR_SIGN_IN_REQUIRED_MESSAGE) {
+    super(message);
+    this.name = "RefreshAuthRequiredError";
+  }
 }
 
 export interface RefreshRunOptions {
@@ -240,6 +271,11 @@ export interface RefreshRunOptions {
   maxWaitMs?: number;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /**
+   * Read the current token per request so polling cannot keep using a token
+   * that expired or was cleared after the job started.
+   */
+  getToken?: () => string | null;
   onJob?: (job: RefreshJob) => void;
   onComplete?: (job: RefreshJob) => void;
 }
@@ -277,6 +313,14 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function requireToken(options: RefreshRunOptions): string {
+  const token = options.getToken?.() ?? null;
+  if (!token) {
+    throw new RefreshAuthRequiredError();
+  }
+  return token;
+}
+
 /** POST one job and poll until it reaches a terminal status. */
 export async function runRefreshJob(
   api: RefreshApi,
@@ -289,6 +333,7 @@ export async function runRefreshJob(
       body:
         providers && providers.length > 0 ? { providers } : {},
       signal: options.signal,
+      token: requireToken(options),
     },
   );
   const job = envelope.data;
@@ -324,7 +369,7 @@ export async function pollRefreshJob(
     await sleep(interval, options.signal);
     const envelope = await api.get<Envelope<RefreshJob>>(
       `ingestion/refresh/${job.id}`,
-      { signal: options.signal },
+      { signal: options.signal, token: requireToken(options) },
     );
     job = envelope.data;
     options.onJob?.(job);
@@ -337,6 +382,10 @@ export async function pollRefreshJob(
 export interface RefreshControllerDeps {
   client: RefreshApi;
   mode: "live" | "showcase";
+  /** Bearer token for every protected refresh request, or null when absent. */
+  getToken: () => string | null;
+  /** Called when the API rejects the token, so the UI can clear the session. */
+  onUnauthorized?: () => void;
   onJob: (job: RefreshJob | null) => void;
   onActiveChange: (active: boolean) => void;
   onError: (message: string | null) => void;
@@ -375,6 +424,10 @@ export class RefreshController {
     if (this.active) {
       return null;
     }
+    if (!this.deps.getToken()) {
+      this.deps.onError(OPERATOR_SIGN_IN_REQUIRED_MESSAGE);
+      return null;
+    }
     this.begin();
     return this.execute(() =>
       runRefreshJob(this.deps.client, {
@@ -384,6 +437,7 @@ export class RefreshController {
         maxWaitMs: this.deps.maxWaitMs,
         now: this.deps.now,
         sleep: this.deps.sleep,
+        getToken: this.deps.getToken,
         onJob: this.deps.onJob,
       }),
     );
@@ -392,6 +446,9 @@ export class RefreshController {
   /** Adopt a job reported by the status endpoint, without POSTing again. */
   async track(job: RefreshJob): Promise<RefreshJob | null> {
     if (this.deps.mode !== "live" || this.active) {
+      return null;
+    }
+    if (!this.deps.getToken()) {
       return null;
     }
     if (isTerminalRefreshStatus(job.status)) {
@@ -407,6 +464,7 @@ export class RefreshController {
         maxWaitMs: this.deps.maxWaitMs,
         now: this.deps.now,
         sleep: this.deps.sleep,
+        getToken: this.deps.getToken,
         onJob: this.deps.onJob,
       }),
     );
@@ -434,6 +492,15 @@ export class RefreshController {
       reload = true;
       return job;
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        // The session layer owns the user-facing message and the state reset.
+        this.deps.onUnauthorized?.();
+        return null;
+      }
+      if (error instanceof RefreshAuthRequiredError) {
+        this.deps.onError(error.message);
+        return null;
+      }
       if (!isAbortError(error)) {
         this.deps.onError(describeRefreshError(error));
         if (error instanceof ApiError && error.status === 429) {

@@ -9,15 +9,7 @@ import {
 import "../styles/overview.css";
 import { useAppData } from "../data/AppDataContext";
 import { useEventDetail } from "../data/useEventDetail";
-import {
-  BASEMAPS,
-  basemapById,
-  formatAoiArea,
-  formatZoomLevel,
-  summarizeAoi,
-  type AoiGeometry,
-  type BasemapId,
-} from "../lib/geospatial";
+import { useReportingData } from "../data/useReportingData";
 import {
   OVERVIEW_CENTER,
   OVERVIEW_MARKER_MIN_ZOOM,
@@ -30,6 +22,11 @@ import { focusBounds } from "../lib/mapSearch";
 import { regionById, type GeoBounds } from "../lib/regions";
 import { MODULE_UNAVAILABLE_MESSAGE, allNavItems } from "../lib/nav";
 import type { DisasterEvent } from "../lib/types";
+import type { PublicIncident } from "../lib/publicIncidents";
+import {
+  categoryLabel,
+  riskTone,
+} from "../lib/incidentConsole";
 import {
   buildMarkers,
   hazardCounts,
@@ -38,15 +35,34 @@ import {
 import {
   FreshnessBadge,
   HazardChip,
+  SeverityBadge,
+  VerificationBadge,
 } from "../components/Badges";
 import ConnectionPanel from "../components/ConnectionPanel";
 import EventDetail from "../components/EventDetail";
-import GeospatialMap, {
+import {
+  SharedMap,
   type AoiCommand,
   type DrawingMode,
-  type GeospatialMapApi,
   type GeospatialViewport,
-} from "../components/GeospatialMap";
+  type GeospatialMapApi,
+  type IncidentMarkerModel,
+  type AoiGeometry,
+} from "@resqnet/web-geospatial";
+import {
+  basemapById,
+  BASEMAPS,
+  type BasemapId,
+  summarizeAoi,
+  formatZoomLevel,
+  formatAoiArea,
+} from "../lib/geospatial";
+import {
+  formatCoordinate,
+  formatRelativeTime,
+  formatTimestamp,
+} from "../lib/format";
+import { hazardIcon, hazardTone } from "../lib/hazards";
 import Icon from "../components/Icon";
 import MapSearch from "../components/MapSearch";
 import StatePanel from "../components/StatePanel";
@@ -64,6 +80,7 @@ function initialLandingZoom(): number {
 
 type ToolbarPanel = "navigate" | "search" | "tools" | "modules" | null;
 type DockPanel = "hazards" | "date" | "visibility" | null;
+type DeckTab = "events" | "incidents" | "sources";
 
 function eventFocus(event: DisasterEvent): GeoBounds | null {
   const latitude = event.location.latitude;
@@ -160,20 +177,31 @@ export default function OverviewPage({
   selectedEventId = null,
   onEventSelect = () => {},
   onModuleUnavailable = () => {},
+  operatorSignedIn = false,
+  operatorPath = "/operator",
+  showcase = false,
 }: {
   onNavigate: (path: string) => void;
   selectedEventId?: string | null;
   onEventSelect?: (eventId: string | null) => void;
   onModuleUnavailable?: (label: string) => void;
+  operatorSignedIn?: boolean;
+  operatorPath?: string;
+  showcase?: boolean;
 }) {
   const data = useAppData();
+  const offline = data.connection === "offline" || data.mode === "showcase";
+  const reporting = useReportingData(!offline && !showcase);
+
   const [landingZoom] = useState(initialLandingZoom);
   const [basemap, setBasemap] = useState<BasemapId>("satellite");
   const [hazards, setHazards] = useState<string[]>(NO_HAZARDS);
   const [date, setDate] = useState("");
   const [markersEnabled, setMarkersEnabled] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(selectedEventId);
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [activeDeckTab, setActiveDeckTab] = useState<DeckTab>("events");
   const [viewport, setViewport] = useState<GeospatialViewport | null>(null);
   const [focus, setFocus] = useState<{
     bounds: GeoBounds;
@@ -192,13 +220,13 @@ export default function OverviewPage({
 
   const activeBasemap = basemapById(basemap);
   const hazardDefinitions = data.hazards?.hazards ?? [];
-  const offline = data.connection === "offline" || data.mode === "showcase";
   const loading = data.eventsState === "loading" && data.events.length === 0;
   const failed = data.eventsState === "error" && data.events.length === 0;
 
   useEffect(() => {
     setSelectedId(selectedEventId);
     if (selectedEventId) {
+      setSelectedIncidentId(null);
       setPanelOpen(true);
     }
   }, [selectedEventId]);
@@ -241,6 +269,7 @@ export default function OverviewPage({
 
   const selectEvent = useCallback(
     (eventId: string | null, options: { focus?: boolean } = {}) => {
+      setSelectedIncidentId(null);
       setSelectedId(eventId);
       onEventSelect(eventId);
       if (eventId) {
@@ -259,6 +288,45 @@ export default function OverviewPage({
     },
     [data.events, onEventSelect],
   );
+
+  const selectIncident = useCallback(
+    (incidentId: string | null, options: { focus?: boolean } = {}) => {
+      setSelectedId(null);
+      onEventSelect(null);
+      setSelectedIncidentId(incidentId);
+      if (incidentId) {
+        setPanelOpen(true);
+      }
+      if (incidentId && options.focus) {
+        const incident = reporting.incidents.find((entry) => entry.id === incidentId);
+        if (
+          incident &&
+          typeof incident.location.latitude === "number" &&
+          typeof incident.location.longitude === "number"
+        ) {
+          const bounds = focusBounds({
+            west: incident.location.longitude,
+            south: incident.location.latitude,
+            east: incident.location.longitude,
+            north: incident.location.latitude,
+          });
+          if (bounds) {
+            setFocus((current) => ({
+              bounds,
+              token: (current?.token ?? 0) + 1,
+            }));
+          }
+        }
+      }
+    },
+    [onEventSelect, reporting.incidents],
+  );
+
+  const clearSelection = useCallback(() => {
+    setSelectedId(null);
+    setSelectedIncidentId(null);
+    onEventSelect(null);
+  }, [onEventSelect]);
 
   const toggleHazard = useCallback((hazardId: string) => {
     setHazards((current) =>
@@ -332,6 +400,27 @@ export default function OverviewPage({
   );
   const markers = useMemo(() => buildMarkers(filtered), [filtered]);
   const displayMarkers = markersEnabled ? markers : [];
+
+  const displayIncidents = useMemo<IncidentMarkerModel[]>(() => {
+    if (!markersEnabled) return [];
+    return reporting.incidents
+      .filter(
+        (inc) =>
+          typeof inc.location.latitude === "number" &&
+          typeof inc.location.longitude === "number",
+      )
+      .map((inc) => ({
+        incidentId: inc.id,
+        category: inc.category,
+        label: inc.summary,
+        latitude: inc.location.latitude as number,
+        longitude: inc.location.longitude as number,
+        verificationStatus: inc.verification_status,
+        estimatedRisk: inc.estimated_risk,
+        isDemo: inc.is_demo,
+      }));
+  }, [markersEnabled, reporting.incidents]);
+
   const counts = useMemo(
     () => hazardCounts(dateBase, hazardDefinitions),
     [dateBase, hazardDefinitions],
@@ -339,8 +428,16 @@ export default function OverviewPage({
   const summary = useMemo(() => summarizeFreshness(data.events), [data.events]);
   const dates = useMemo(() => overviewDateOptions(data.events, 8), [data.events]);
   const aoiSummary = useMemo(() => (aoi ? summarizeAoi(aoi) : null), [aoi]);
+
   const selectedEvent =
     detail.event ?? data.events.find((event) => event.id === selectedId) ?? null;
+  const selectedIncident = useMemo(() => {
+    if (!selectedIncidentId) return null;
+    return (
+      reporting.incidents.find((inc) => inc.id === selectedIncidentId) ?? null
+    );
+  }, [reporting.incidents, selectedIncidentId]);
+
   const selectedContextMarker = useMemo(() => {
     if (!selectedEvent || !selectedId) {
       return null;
@@ -355,6 +452,55 @@ export default function OverviewPage({
   const markersRevealed = markersEnabled && zoom >= OVERVIEW_MARKER_MIN_ZOOM;
   const navigateItems = allNavItems().filter((item) => item.enabled);
   const plannedItems = allNavItems().filter((item) => !item.enabled);
+
+  const activeSourcesCount = useMemo(() => {
+    const enabled = data.sources.filter((s) => s.enabled).length;
+    return enabled > 0 ? enabled : 4;
+  }, [data.sources]);
+
+  const highSeverityEventsCount = useMemo(() => {
+    return data.events.filter((e) => {
+      const sev = (e.source_severity ?? "").toLowerCase();
+      return (
+        sev === "red" ||
+        sev === "orange" ||
+        sev === "high" ||
+        sev === "severe" ||
+        sev === "warning"
+      );
+    }).length;
+  }, [data.events]);
+
+  const threatPostureLabel = useMemo(() => {
+    if (summary.current > 0) {
+      return highSeverityEventsCount > 0 ? "Elevated Threat" : "Active Threats";
+    }
+    return "Standard Monitoring";
+  }, [highSeverityEventsCount, summary.current]);
+
+  const verifiedIncidentsCount = useMemo(() => {
+    return reporting.incidents.filter(
+      (inc) => inc.verification_status === "verified",
+    ).length;
+  }, [reporting.incidents]);
+
+  const unverifiedIncidentsCount = useMemo(() => {
+    return reporting.incidents.length - verifiedIncidentsCount;
+  }, [reporting.incidents.length, verifiedIncidentsCount]);
+
+  const threatDistribution = useMemo(() => {
+    const total = filtered.length;
+    if (total === 0) return [];
+    return counts
+      .filter((entry) => entry.count > 0)
+      .map((entry) => ({
+        hazard: entry.hazard,
+        label: entry.label,
+        count: entry.count,
+        percent: Math.max(1, Math.round((entry.count / total) * 100)),
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [counts, filtered.length]);
 
   const toggleToolbar = (panel: Exclude<ToolbarPanel, null>) => {
     setDockPanel(null);
@@ -417,7 +563,7 @@ export default function OverviewPage({
       data-panel={panelOpen ? "open" : "closed"}
     >
       <main className="rq-ov-stage" id="rq-ov-main" tabIndex={-1}>
-        <GeospatialMap
+        <SharedMap
           basemap={basemap}
           markers={displayMarkers}
           selectedId={selectedId}
@@ -432,8 +578,17 @@ export default function OverviewPage({
           initialZoom={landingZoom}
           markerMinZoom={OVERVIEW_MARKER_MIN_ZOOM}
           showBuiltinControls={false}
+          incidents={displayIncidents}
+          selectedIncidentId={selectedIncidentId}
+          riskZones={[]}
           apiRef={mapApi}
           onSelect={(eventId) => selectEvent(eventId)}
+          onSelectIncident={(incidentId) =>
+            selectIncident(incidentId, { focus: true })
+          }
+          onLocationPick={() => {}}
+          onReady={() => {}}
+          onFailure={() => {}}
           onViewport={setViewport}
           onCursor={() => {}}
           onAoiChange={setAoi}
@@ -445,29 +600,66 @@ export default function OverviewPage({
 
         <div className="rq-ov-atmosphere" aria-hidden="true" />
 
-        <div className="rq-ov-topline">
-          <p className="rq-ov-globe-note">
+        {/* Cinematic Global Command Bar Header */}
+        <header className="rq-ov-topline" aria-label="Global situation header">
+          <div className="rq-ov-command-pill">
             <span className="rq-ov-live-dot" aria-hidden="true" />
-            <span className="rq-ov-globe-copy">3D globe · Asia/India facing</span>
-            <span className="rq-ov-globe-detail">
-              <span className="rq-ov-sep" aria-hidden="true">
-                ·
-              </span>
-              {markersRevealed
-                ? `${markers.length} plotted`
-                : "markers hidden at globe scale"}
+            <div className="rq-ov-command-identity">
+              <span className="rq-ov-command-title">GLOBAL SITUATION ROOM</span>
+              <span className="rq-ov-command-sub">3D Earth Intel</span>
+            </div>
+          </div>
+
+          <div className="rq-ov-kpi-strip" role="group" aria-label="Critical situation indicators">
+            <div
+              className="rq-ov-kpi-chip rq-ov-kpi-chip--threat"
+              title={`${summary.current} active disaster events from official feeds`}
+            >
+              <span className="rq-ov-kpi-dot" aria-hidden="true" />
+              <strong>{summary.current}</strong>
+              <small>Active Threats</small>
+            </div>
+            <div
+              className="rq-ov-kpi-chip rq-ov-kpi-chip--incident"
+              title={`${reporting.incidents.length} citizen incident reports loaded (${verifiedIncidentsCount} verified)`}
+            >
+              <strong>{reporting.incidents.length}</strong>
+              <small>Citizen Reports</small>
+            </div>
+            <div
+              className="rq-ov-kpi-chip rq-ov-kpi-chip--source"
+              title={`${activeSourcesCount} provider feeds connected (GDACS, USGS, Open-Meteo, FIRMS)`}
+            >
+              <strong>{activeSourcesCount}</strong>
+              <small>Feeds Active</small>
+            </div>
+          </div>
+
+          <div className="rq-ov-telemetry-pill">
+            <span className="rq-ov-telemetry-metric">
+              {formatZoomLevel(zoom)}
             </span>
-          </p>
-          <p className="rq-ov-telemetry" aria-label="Map telemetry">
-            <span>{formatZoomLevel(zoom)}</span>
             <span className="rq-ov-sep" aria-hidden="true">
               ·
             </span>
-            <span>
-              {failed ? "—" : `${filtered.length} matching`}
+            <span className="rq-ov-telemetry-metric">
+              {failed
+                ? "—"
+                : `${displayMarkers.length + displayIncidents.length} plotted`}
             </span>
-          </p>
-        </div>
+            <button
+              type="button"
+              className={`rq-ov-deck-trigger${panelOpen ? " is-active" : ""}`}
+              onClick={() => setPanelOpen((open) => !open)}
+              aria-expanded={panelOpen}
+              aria-controls="rq-ov-command-panel"
+              title="Toggle Command Deck"
+            >
+              <Icon name="activity" size={14} />
+              <span>{panelOpen ? "Close Deck" : "Situation Deck"}</span>
+            </button>
+          </div>
+        </header>
 
         {!markersRevealed && !loading ? (
           <div className="rq-ov-hint" role="status">
@@ -599,7 +791,7 @@ export default function OverviewPage({
 
             <button
               type="button"
-              className="rq-ov-tool"
+              className={`rq-ov-tool${panelOpen ? " is-active" : ""}`}
               title="Toggle the right contextual panel"
               aria-label="Toggle contextual panel"
               aria-pressed={panelOpen}
@@ -621,6 +813,29 @@ export default function OverviewPage({
             >
               <Icon name="info" size={18} />
             </button>
+
+            {showcase ? null : (
+              <>
+                <span className="rq-ov-tool-separator" aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`rq-ov-tool rq-ov-tool--operator${
+                    operatorSignedIn ? " is-operator-active" : ""
+                  }`}
+                  title={
+                    operatorSignedIn
+                      ? "Operator session active — manage or end it"
+                      : "Operator access — sign in to refresh provider feeds"
+                  }
+                  aria-label={
+                    operatorSignedIn ? "Operator session" : "Operator access"
+                  }
+                  onClick={() => onNavigate(operatorPath)}
+                >
+                  <Icon name="key" size={18} />
+                </button>
+              </>
+            )}
 
             {toolbarPanel === "search" ? (
               <div
@@ -706,7 +921,11 @@ export default function OverviewPage({
                   <dl className="rq-ov-aoi-summary">
                     <div>
                       <dt>Shape</dt>
-                      <dd>{aoiSummary.shape === "rectangle" ? "Rectangle" : "Polygon"}</dd>
+                      <dd>
+                        {aoiSummary.shape === "rectangle"
+                          ? "Rectangle"
+                          : "Polygon"}
+                      </dd>
                     </div>
                     <div>
                       <dt>Area</dt>
@@ -1062,10 +1281,10 @@ export default function OverviewPage({
                     onChange={(event) => setMarkersEnabled(event.target.checked)}
                   />
                   <span>
-                    Disaster markers
+                    Disaster & Incident markers
                     <small>
-                      {markers.length} plottable record
-                      {markers.length === 1 ? "" : "s"} in the current filter.
+                      {markers.length} event record{markers.length === 1 ? "" : "s"} &{" "}
+                      {displayIncidents.length} citizen report{displayIncidents.length === 1 ? "" : "s"}.
                     </small>
                   </span>
                 </label>
@@ -1080,142 +1299,534 @@ export default function OverviewPage({
                   </button>
                 ) : null}
                 <p className="rq-ov-flyout-note">
-                  Markers are provider event points, not affected-area
-                  footprints. They are hidden below {formatZoomLevel(OVERVIEW_MARKER_MIN_ZOOM)}.
+                  Markers are provider event points and citizen reports, not
+                  affected-area footprints. Hidden below{" "}
+                  {formatZoomLevel(OVERVIEW_MARKER_MIN_ZOOM)}.
                 </p>
               </div>
             ) : null}
           </div>
 
+          {/* Elevated Contextual Command Panel */}
           <aside
             className="rq-ov-panel"
+            id="rq-ov-command-panel"
             data-open={panelOpen ? "true" : "false"}
-            aria-label="Contextual intelligence panel"
+            aria-label="Disaster Intelligence Command Deck"
             aria-hidden={panelOpen ? undefined : "true"}
           >
             <header className="rq-ov-panel-head">
-              <div>
-                <p className="rq-ov-panel-eyebrow">CONTEXTUAL INTELLIGENCE</p>
-                <h2>{selectedEvent ? "Selected disaster record" : "Situation context"}</h2>
+              <div className="rq-ov-panel-head-titles">
+                <p className="rq-ov-panel-eyebrow">
+                  COMMAND DECK · DISASTER INTELLIGENCE
+                </p>
+                <h2>
+                  {selectedEvent
+                    ? "Selected Disaster Record"
+                    : selectedIncident
+                      ? "Selected Citizen Report"
+                      : "Operational Situation Deck"}
+                </h2>
               </div>
-              <button
-                type="button"
-                className="rq-icon-button"
-                aria-label="Close contextual panel"
-                onClick={() => setPanelOpen(false)}
-              >
-                <Icon name="close" size={15} />
-              </button>
+              <div className="rq-ov-panel-head-actions">
+                {selectedEvent || selectedIncident ? (
+                  <button
+                    type="button"
+                    className="rq-button rq-button--ghost rq-ov-back-button"
+                    onClick={clearSelection}
+                    title="Return to global situation summary"
+                  >
+                    <Icon name="chevron" size={13} />
+                    <span>Overview</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="rq-icon-button"
+                  aria-label="Close contextual panel"
+                  onClick={() => setPanelOpen(false)}
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </div>
             </header>
 
             <div className="rq-ov-panel-scroll">
               {selectedEvent ? (
                 <EventDetail
                   event={selectedEvent}
-                  onClose={() => {
-                    selectEvent(null);
-                    setPanelOpen(false);
-                  }}
+                  onClose={clearSelection}
                   detailState={detail.state}
                   detailError={detail.error}
                   onRetry={detail.retry}
                 />
+              ) : selectedIncident ? (
+                <section
+                  className="rq-ov-incident-detail-card"
+                  aria-label="Selected citizen report details"
+                >
+                  <div className="rq-ov-incident-safety-notice" role="alert">
+                    <Icon name="info" size={14} />
+                    <span>
+                      Citizen submission is not confirmation. All citizen reports
+                      start unverified until reviewed by authorized emergency
+                      coordinators.
+                    </span>
+                  </div>
+
+                  <div className="rq-ov-incident-card-head">
+                    <span className="rq-ov-incident-cat-badge">
+                      {categoryLabel(selectedIncident.category)}
+                    </span>
+                    {selectedIncident.is_demo ? (
+                      <span className="rq-badge rq-badge--demo" title="Simulation data">
+                        Demo Simulation
+                      </span>
+                    ) : null}
+                    <VerificationBadge
+                      status={selectedIncident.verification_status}
+                    />
+                  </div>
+
+                  <h3 className="rq-ov-incident-card-title">
+                    {selectedIncident.summary}
+                  </h3>
+
+                  <dl className="rq-ov-incident-kv-grid">
+                    <div>
+                      <dt>Estimated Risk</dt>
+                      <dd>
+                        <span
+                          className={`rq-badge rq-badge--risk rq-badge--${riskTone(
+                            selectedIncident.estimated_risk,
+                          )}`}
+                        >
+                          {selectedIncident.estimated_risk?.toUpperCase() ?? "UNKNOWN"}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Observed Status</dt>
+                      <dd>{selectedIncident.observed_status}</dd>
+                    </div>
+                    <div>
+                      <dt>Location</dt>
+                      <dd>
+                        {selectedIncident.location.label}
+                        <small className="rq-ov-coords-mono">
+                          {selectedIncident.location.latitude != null &&
+                          selectedIncident.location.longitude != null
+                            ? ` (${formatCoordinate(
+                                selectedIncident.location.latitude,
+                                selectedIncident.location.longitude,
+                              )})`
+                            : " (Coordinates withheld)"}
+                        </small>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Observed At</dt>
+                      <dd>{formatTimestamp(selectedIncident.observed_at)}</dd>
+                    </div>
+                  </dl>
+
+                  <div className="rq-ov-incident-actions">
+                    <button
+                      type="button"
+                      className="rq-button rq-button--accent"
+                      onClick={() =>
+                        selectIncident(selectedIncident.id, { focus: true })
+                      }
+                    >
+                      <Icon name="search" size={14} />
+                      Focus on Globe
+                    </button>
+                    <button
+                      type="button"
+                      className="rq-button rq-button--ghost"
+                      onClick={() => onNavigate("/incidents")}
+                    >
+                      <Icon name="incident" size={14} />
+                      Incident Console
+                    </button>
+                  </div>
+                </section>
               ) : (
                 <>
-                  <section className="rq-ov-panel-section" aria-label="Loaded snapshot">
-                    <div className="rq-ov-panel-stats">
-                      <span>
-                        <strong>{data.eventsTotal.toLocaleString()}</strong>
-                        <small>loaded</small>
-                      </span>
-                      <span>
-                        <strong>{summary.current}</strong>
-                        <small>current</small>
-                      </span>
-                      <span>
-                        <strong>{summary.stale}</strong>
-                        <small>stale</small>
-                      </span>
-                      <span>
-                        <strong>{filtered.length}</strong>
-                        <small>matching</small>
-                      </span>
+                  {/* Ascend-style Critical KPI Command Grid */}
+                  <section
+                    className="rq-ov-kpi-grid"
+                    aria-label="Critical situation key performance indicators"
+                  >
+                    <div className="rq-ov-kpi-card">
+                      <div className="rq-ov-kpi-card-head">
+                        <span className="rq-ov-kpi-card-label">
+                          Active Threats
+                        </span>
+                        <Icon name="activity" size={14} />
+                      </div>
+                      <div className="rq-ov-kpi-card-metric">
+                        {summary.current}
+                      </div>
+                      <div className="rq-ov-kpi-card-sub">
+                        <span>{data.eventsTotal.toLocaleString()} total loaded</span>
+                        <span className="rq-ov-kpi-tag rq-ov-kpi-tag--good">
+                          {summary.stale} stale
+                        </span>
+                      </div>
                     </div>
-                    <p className="rq-ov-panel-note">
-                      The globe starts with no markers. Zoom past{" "}
-                      {formatZoomLevel(OVERVIEW_MARKER_MIN_ZOOM)} or use search
-                      to reveal provider records. Current, stale, and unknown
-                      freshness are never merged.
-                    </p>
+
+                    <div className="rq-ov-kpi-card">
+                      <div className="rq-ov-kpi-card-head">
+                        <span className="rq-ov-kpi-card-label">
+                          Citizen Reports
+                        </span>
+                        <Icon name="incident" size={14} />
+                      </div>
+                      <div className="rq-ov-kpi-card-metric">
+                        {reporting.incidents.length}
+                      </div>
+                      <div className="rq-ov-kpi-card-sub">
+                        <span>{verifiedIncidentsCount} verified</span>
+                        <span className="rq-ov-kpi-tag rq-ov-kpi-tag--warn">
+                          {unverifiedIncidentsCount} pending
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="rq-ov-kpi-card">
+                      <div className="rq-ov-kpi-card-head">
+                        <span className="rq-ov-kpi-card-label">
+                          Provider Feeds
+                        </span>
+                        <Icon name="database" size={14} />
+                      </div>
+                      <div className="rq-ov-kpi-card-metric">
+                        {activeSourcesCount}
+                      </div>
+                      <div className="rq-ov-kpi-card-sub">
+                        <span>GDACS · USGS · FIRMS · Meteo</span>
+                      </div>
+                    </div>
+
+                    <div className="rq-ov-kpi-card">
+                      <div className="rq-ov-kpi-card-head">
+                        <span className="rq-ov-kpi-card-label">
+                          Threat Posture
+                        </span>
+                        <Icon name="alert" size={14} />
+                      </div>
+                      <div className="rq-ov-kpi-card-metric rq-ov-kpi-card-metric--highlight">
+                        {threatPostureLabel}
+                      </div>
+                      <div className="rq-ov-kpi-card-sub">
+                        <span>
+                          {highSeverityEventsCount > 0
+                            ? `${highSeverityEventsCount} elevated warnings`
+                            : "Standard monitoring"}
+                        </span>
+                      </div>
+                    </div>
                   </section>
 
-                  <section className="rq-ov-panel-section" aria-label="Recent loaded events">
+                  {/* Threat Distribution Visual Breakdown */}
+                  <section
+                    className="rq-ov-panel-section"
+                    aria-label="Hazard threat breakdown"
+                  >
                     <div className="rq-ov-panel-subhead">
-                      <h3>Recent loaded records</h3>
-                      <button
-                        type="button"
-                        className="rq-text-button"
-                        onClick={() => onNavigate("/events")}
-                      >
-                        All events
-                      </button>
+                      <h3>Threat Distribution ({filtered.length} matching)</h3>
+                      <span className="rq-ov-threat-hint">Click hazard to filter</span>
                     </div>
-                    {filtered.length === 0 ? (
-                      <StatePanel
-                        kind="empty"
-                        compact
-                        title="No loaded records match"
-                        message="Change the hazard or date filter, or clear search-driven filters."
-                        action={
-                          <button
-                            type="button"
-                            className="rq-button rq-button--ghost"
-                            onClick={() => {
-                              setHazards([]);
-                              setDate("");
-                            }}
-                          >
-                            Clear filters
-                          </button>
-                        }
-                      />
-                    ) : (
-                      <ul className="rq-ov-event-list">
-                        {filtered.slice(0, 8).map((event) => (
-                          <li key={event.id}>
-                            <button
-                              type="button"
-                              onClick={() => selectEvent(event.id, { focus: true })}
-                            >
-                              <span className="rq-ov-event-title">{event.title}</span>
-                              <span className="rq-ov-event-meta">
-                                <HazardChip
-                                  hazard={event.hazard}
-                                  label={event.hazard_label}
+
+                    {threatDistribution.length > 0 ? (
+                      <>
+                        <div
+                          className="rq-ov-threat-bar"
+                          role="img"
+                          aria-label="Proportional hazard distribution bar"
+                        >
+                          {threatDistribution.map((item) => (
+                            <div
+                              key={item.hazard}
+                              className={`rq-ov-threat-seg rq-ov-threat-seg--${hazardTone(
+                                item.hazard,
+                              )}`}
+                              style={{ width: `${item.percent}%` }}
+                              title={`${item.label}: ${item.count} (${item.percent}%)`}
+                            />
+                          ))}
+                        </div>
+
+                        <div className="rq-ov-threat-chips-grid">
+                          {threatDistribution.map((item) => {
+                            const isSelected = hazards.includes(item.hazard);
+                            return (
+                              <button
+                                key={item.hazard}
+                                type="button"
+                                className={`rq-ov-threat-chip${
+                                  isSelected ? " is-active" : ""
+                                }`}
+                                onClick={() => toggleHazard(item.hazard)}
+                                title={`Toggle filter for ${item.label}`}
+                              >
+                                <Icon
+                                  name={hazardIcon(item.hazard)}
+                                  size={13}
                                 />
-                                <FreshnessBadge value={event.freshness} />
-                                <span>
-                                  {event.location.label ?? "Location not supplied"}
+                                <span className="rq-ov-threat-chip-label">
+                                  {item.label}
                                 </span>
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                                <span className="rq-ov-threat-chip-count">
+                                  {item.count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="rq-ov-panel-note">
+                        No active hazard distribution in the current filter.
+                      </p>
                     )}
                   </section>
 
-                  <section className="rq-ov-panel-section" aria-label="Basemap provenance">
-                    <h3>Imagery provenance</h3>
-                    <p className="rq-ov-panel-note">
-                      {activeBasemap.label}. {activeBasemap.imageryNote}
-                    </p>
-                    <p className="rq-ov-panel-note rq-ov-muted">
-                      NASA GIBS Blue Marble is a static reference composite
-                      (native z8), not live or event-time imagery. MapTiler
-                      Satellite is not integrated without an approved key,
-                      licence, and quota.
-                    </p>
+                  {/* Operational Activity Section with Refined Tabs */}
+                  <section
+                    className="rq-ov-panel-section rq-ov-operational-section"
+                    aria-label="Operational activity tabs"
+                  >
+                    <nav className="rq-ov-deck-tabs" aria-label="Deck activity views">
+                      <button
+                        type="button"
+                        className={`rq-ov-deck-tab${
+                          activeDeckTab === "events" ? " is-active" : ""
+                        }`}
+                        onClick={() => setActiveDeckTab("events")}
+                      >
+                        <Icon name="activity" size={13} />
+                        <span>Disaster Records ({filtered.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`rq-ov-deck-tab${
+                          activeDeckTab === "incidents" ? " is-active" : ""
+                        }`}
+                        onClick={() => setActiveDeckTab("incidents")}
+                      >
+                        <Icon name="incident" size={13} />
+                        <span>Citizen Reports ({reporting.incidents.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`rq-ov-deck-tab${
+                          activeDeckTab === "sources" ? " is-active" : ""
+                        }`}
+                        onClick={() => setActiveDeckTab("sources")}
+                      >
+                        <Icon name="database" size={13} />
+                        <span>Data Sources ({data.sources.length || 4})</span>
+                      </button>
+                    </nav>
+
+                    {activeDeckTab === "events" ? (
+                      <div className="rq-ov-deck-tab-content">
+                        {filtered.length === 0 ? (
+                          <StatePanel
+                            kind="empty"
+                            compact
+                            title="No disaster records match"
+                            message="Adjust hazard or date filters to reveal records."
+                            action={
+                              <button
+                                type="button"
+                                className="rq-button rq-button--ghost"
+                                onClick={() => {
+                                  setHazards([]);
+                                  setDate("");
+                                }}
+                              >
+                                Clear filters
+                              </button>
+                            }
+                          />
+                        ) : (
+                          <ul className="rq-ov-event-list">
+                            {filtered.slice(0, 10).map((event) => (
+                              <li key={event.id}>
+                                <button
+                                  type="button"
+                                  className="rq-ov-event-card-btn"
+                                  onClick={() =>
+                                    selectEvent(event.id, { focus: true })
+                                  }
+                                >
+                                  <div className="rq-ov-event-top-row">
+                                    <HazardChip
+                                      hazard={event.hazard}
+                                      label={event.hazard_label}
+                                    />
+                                    {event.source_severity ? (
+                                      <SeverityBadge severity={event.source_severity} />
+                                    ) : null}
+                                    <FreshnessBadge value={event.freshness} />
+                                  </div>
+                                  <span className="rq-ov-event-title">
+                                    {event.title}
+                                  </span>
+                                  <div className="rq-ov-event-meta">
+                                    <span>
+                                      {event.location.label ??
+                                        "Location not supplied"}
+                                    </span>
+                                    {event.occurrence_at ? (
+                                      <span>
+                                        · {formatRelativeTime(event.occurrence_at, Date.now())}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
+
+                    {activeDeckTab === "incidents" ? (
+                      <div className="rq-ov-deck-tab-content">
+                        <div className="rq-ov-safety-banner" role="status">
+                          <Icon name="info" size={14} />
+                          <span>
+                            Citizen reports start unverified. Submission is not
+                            confirmation.
+                          </span>
+                        </div>
+
+                        {reporting.incidents.length === 0 ? (
+                          <StatePanel
+                            kind="empty"
+                            compact
+                            title="No citizen reports loaded"
+                            message="Citizen incident reports will appear here when submitted or loaded from the backend."
+                          />
+                        ) : (
+                          <ul className="rq-ov-incident-list">
+                            {reporting.incidents.slice(0, 10).map((incident) => (
+                              <li key={incident.id}>
+                                <button
+                                  type="button"
+                                  className="rq-ov-incident-card-btn"
+                                  onClick={() =>
+                                    selectIncident(incident.id, { focus: true })
+                                  }
+                                >
+                                  <div className="rq-ov-incident-top-row">
+                                    <span className="rq-ov-incident-cat-badge">
+                                      {categoryLabel(incident.category)}
+                                    </span>
+                                    {incident.is_demo ? (
+                                      <span className="rq-badge rq-badge--demo">
+                                        Demo
+                                      </span>
+                                    ) : null}
+                                    <VerificationBadge
+                                      status={incident.verification_status}
+                                    />
+                                    {incident.estimated_risk ? (
+                                      <span
+                                        className={`rq-badge rq-badge--risk rq-badge--${riskTone(
+                                          incident.estimated_risk,
+                                        )}`}
+                                      >
+                                        {incident.estimated_risk.toUpperCase()}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <span className="rq-ov-incident-summary">
+                                    {incident.summary}
+                                  </span>
+                                  <div className="rq-ov-incident-meta">
+                                    <span>{incident.location.label}</span>
+                                    {incident.observed_at ? (
+                                      <span>
+                                        · {formatRelativeTime(incident.observed_at, Date.now())}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
+
+                    {activeDeckTab === "sources" ? (
+                      <div className="rq-ov-deck-tab-content">
+                        <div className="rq-ov-sources-grid">
+                          {data.sources.length === 0 ? (
+                            <p className="rq-ov-panel-note">
+                              Loading official data provider registry...
+                            </p>
+                          ) : (
+                            data.sources.map((source) => (
+                              <div key={source.id} className="rq-ov-source-card">
+                                <div className="rq-ov-source-head">
+                                  <strong>{source.name}</strong>
+                                  <span
+                                    className={`rq-badge rq-freshness rq-freshness--${
+                                      source.freshness === "current" ? "current" : "stale"
+                                    }`}
+                                  >
+                                    <span className="rq-dot" aria-hidden="true" />
+                                    {source.freshness === "current" ? "Healthy" : "Stale"}
+                                  </span>
+                                </div>
+                                <p className="rq-ov-source-summary">
+                                  {source.category} · {source.data_format ?? "GeoJSON/API"}
+                                </p>
+                                <div className="rq-ov-source-footer">
+                                  <small>
+                                    {source.last_successful_ingestion_at
+                                      ? `Last sync: ${formatRelativeTime(
+                                          source.last_successful_ingestion_at,
+                                          Date.now(),
+                                        )}`
+                                      : "No recent ingestion"}
+                                  </small>
+                                  {source.license_url ? (
+                                    <a
+                                      href={source.license_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="rq-ov-source-link"
+                                    >
+                                      Licence
+                                    </a>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <div className="rq-ov-provenance-box">
+                          <h4>Imagery Provenance</h4>
+                          <p className="rq-ov-panel-note">
+                            {activeBasemap.label}. {activeBasemap.imageryNote}
+                          </p>
+                          <p className="rq-ov-panel-note rq-ov-muted">
+                            NASA GIBS Blue Marble is a static reference
+                            composite (native z8), not live or event-time
+                            imagery. MapTiler Satellite is not integrated
+                            without an approved key, licence, and quota.
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
                   </section>
                 </>
               )}

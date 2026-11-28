@@ -4,7 +4,7 @@
  * MapLibre, or a network connection.
  */
 
-import type { IncidentMarkerModel } from "../components/GeospatialMap";
+import type { IncidentMarkerModel } from "@resqnet/web-geospatial";
 import type { MarkerModel } from "../lib/viewModel";
 import type { GlobeEvent, GlobeIncident } from "./contract";
 

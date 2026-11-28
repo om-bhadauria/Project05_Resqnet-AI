@@ -3,6 +3,10 @@ import type { ReactNode } from "react";
 
 import { AppDataProvider, useAppData } from "./data/AppDataContext";
 import {
+  OperatorSessionProvider,
+  useOperatorSession,
+} from "./data/OperatorSessionContext";
+import {
   eventIdFromQuery,
   withEventQuery,
 } from "./lib/eventDetail";
@@ -12,12 +16,18 @@ import {
   type WorkspaceState,
 } from "./lib/geospatial";
 import { MODULE_UNAVAILABLE_MESSAGE, isPagePath } from "./lib/nav";
+import {
+  OPERATOR_PATH,
+  operatorEntryPath,
+  sanitizeReturnTo,
+} from "./lib/operatorSession";
 import { documentTitle, parseHash } from "./lib/router";
 import { eventViewFromQuery } from "./lib/viewModel";
 import AppShell from "./components/AppShell";
 import StatePanel from "./components/StatePanel";
 import EventsPage from "./pages/EventsPage";
 import IncidentsPage from "./pages/IncidentsPage";
+import OperatorPage from "./pages/OperatorPage";
 import OverviewPage from "./pages/OverviewPage";
 import SourcesPage from "./pages/SourcesPage";
 
@@ -27,6 +37,7 @@ const HazardMonitoringPage = lazy(() => import("./pages/HazardMonitoringPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const RiskAnalysisPage = lazy(() => import("./pages/RiskAnalysisPage"));
+const SatellitePage = lazy(() => import("./pages/SatellitePage"));
 
 function hazardModuleForPath(path: string): "earthquake" | "cyclone" | "wildfire" {
   if (path === "/cyclone") {
@@ -96,6 +107,7 @@ function NotFoundPage({ onNavigate }: { onNavigate: (path: string) => void }) {
 
 function WebsiteShell() {
   const data = useAppData();
+  const operator = useOperatorSession();
   const { route, navigate } = useHashRoute();
   const [navOpen, setNavOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -130,6 +142,12 @@ function WebsiteShell() {
       setNotice(data.refreshError);
     }
   }, [data.refreshError]);
+
+  useEffect(() => {
+    if (operator.notice) {
+      setNotice(operator.notice);
+    }
+  }, [operator.notice]);
 
   useEffect(() => {
     if (!navOpen) {
@@ -181,6 +199,20 @@ function WebsiteShell() {
   const searchValue =
     route.path === "/events" ? (route.query.get("q") ?? "") : "";
 
+  const currentLocation = useMemo(() => {
+    const query = route.query.toString();
+    return `${route.path}${query ? `?${query}` : ""}`;
+  }, [route.path, route.query]);
+
+  // Only known public pages can be resumed after sign-in. On the operator page
+  // itself the requested destination comes from its own query parameter.
+  const operatorReturnTo = sanitizeReturnTo(
+    route.path === OPERATOR_PATH
+      ? route.query.get("returnTo")
+      : currentLocation,
+  );
+  const operatorHref = operatorEntryPath(operatorReturnTo);
+
   const handleNavigate = useCallback(
     (path: string) => {
       navigate(path);
@@ -212,6 +244,11 @@ function WebsiteShell() {
   const handleModuleUnavailable = useCallback((label: string) => {
     setNotice(`${label} — ${MODULE_UNAVAILABLE_MESSAGE}`);
   }, []);
+
+  const handleDismissNotice = useCallback(() => {
+    setNotice(null);
+    operator.dismissNotice();
+  }, [operator]);
 
   const selectedEventId = eventIdFromQuery(route.query);
 
@@ -279,6 +316,10 @@ function WebsiteShell() {
     );
   } else if (route.path === "/sources") {
     page = <SourcesPage />;
+  } else if (route.path === OPERATOR_PATH) {
+    page = (
+      <OperatorPage returnTo={operatorReturnTo} onNavigate={handleNavigate} />
+    );
   } else if (route.path === "/incidents") {
     page = <IncidentsPage />;
   } else if (
@@ -306,6 +347,23 @@ function WebsiteShell() {
         ) : (
           <RiskAnalysisPage />
         )}
+      </Suspense>
+    );
+  } else if (route.path === "/satellite") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading the satellite intelligence workspace"
+              message="Loading the AOI workflow and processing components."
+            />
+          </div>
+        }
+      >
+        <SatellitePage />
       </Suspense>
     );
   } else if (
@@ -350,6 +408,9 @@ function WebsiteShell() {
         onEventSelect={handleEventSelect}
         onNavigate={handleNavigate}
         onModuleUnavailable={handleModuleUnavailable}
+        operatorSignedIn={operator.signedIn}
+        operatorPath={operatorHref}
+        showcase={data.mode === "showcase"}
       />
     );
   }
@@ -368,6 +429,10 @@ function WebsiteShell() {
       refreshJob={data.refreshJob}
       refreshActive={data.refreshJobActive}
       refreshCooldownSeconds={data.refreshCooldownSeconds}
+      operatorSignedIn={operator.signedIn}
+      operatorEmail={operator.user?.email ?? null}
+      operatorHref={operatorHref}
+      operatorActive={route.path === OPERATOR_PATH}
       navOpen={navOpen}
       notice={notice}
       onNavigate={handleNavigate}
@@ -376,7 +441,7 @@ function WebsiteShell() {
       onOpenNav={() => setNavOpen(true)}
       onCloseNav={() => setNavOpen(false)}
       onModuleUnavailable={handleModuleUnavailable}
-      onDismissNotice={() => setNotice(null)}
+      onDismissNotice={handleDismissNotice}
     >
       {page}
     </AppShell>
@@ -385,8 +450,10 @@ function WebsiteShell() {
 
 export default function RootApp() {
   return (
-    <AppDataProvider>
-      <WebsiteShell />
-    </AppDataProvider>
+    <OperatorSessionProvider>
+      <AppDataProvider>
+        <WebsiteShell />
+      </AppDataProvider>
+    </OperatorSessionProvider>
   );
 }

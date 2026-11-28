@@ -32,7 +32,7 @@ import { buildMarkers } from "../lib/viewModel";
 import DistributionChart from "../components/charts/DistributionChart";
 import TrendChart from "../components/charts/TrendChart";
 import ConnectionPanel from "../components/ConnectionPanel";
-import GeospatialMap from "../components/GeospatialMap";
+import { SharedMap } from "@resqnet/web-geospatial";
 import Icon from "../components/Icon";
 import StatePanel from "../components/StatePanel";
 import TimeWindowControls from "../components/TimeWindowControls";
@@ -405,7 +405,7 @@ export default function AnalyticsPage() {
               </span>
             </div>
             <div className="rq-intel-map">
-              <GeospatialMap
+              <SharedMap
                 basemap="default"
                 markers={markers}
                 selectedId={null}
@@ -415,10 +415,19 @@ export default function AnalyticsPage() {
                 resetToken={0}
                 aoi={null}
                 aoiCommand={null}
+                projection="mercator"
                 initialCenter={[18, 8]}
                 initialZoom={1.6}
                 markerMinZoom={1}
+                showBuiltinControls={true}
+                incidents={[]}
+                selectedIncidentId={null}
+                riskZones={[]}
                 onSelect={NOOP}
+                onSelectIncident={NOOP}
+                onLocationPick={NOOP}
+                onReady={NOOP}
+                onFailure={NOOP}
                 onViewport={NOOP}
                 onCursor={NOOP}
                 onAoiChange={NOOP}

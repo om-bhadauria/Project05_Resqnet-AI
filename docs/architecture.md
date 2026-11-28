@@ -102,6 +102,31 @@ All mutable records have stable IDs, UTC timestamps, actor/source metadata, and 
 - Phase 2A produces no analysis result or flood extent. A queued processing job with no configured processor becomes `blocked` with `processor_unavailable`; no synthetic result is written.
 - Alerts require evidence, an authorized approver, and explicit delivery policy.
 - Simulation markers persist downstream and block real SMS delivery server-side.
+- Global disaster events from external official feeds (USGS, GDACS, NASA EONET) and operational rescue incidents remain strictly separated in storage, domain models, APIs, and client surfaces. Official disaster events can never automatically verify citizen reports, generate rescue tasks, or dispatch alerts without human-in-the-loop operational verification.
+
+## Global Disaster Intelligence & Antimeridian Crossing (M7.4)
+
+Global disaster intelligence queries support worldwide bounds without being constrained to local metropolitan envelopes (e.g., Bengaluru).
+- **Antimeridian / Dateline Crossing:** Geospatial bounding box parsing (`backend/app/core/geo.py:parse_bbox`) natively supports Pacific dateline crossings where `min_longitude > max_longitude` (e.g., `[170.0, -45.0, -120.0, 60.0]`), whilst strictly validating `min_latitude <= max_latitude` and WGS84 coordinates.
+- **SQL Execution:** Queries crossing the dateline evaluate longitude using an `OR` condition (`or_(longitude >= min_lon, longitude <= max_lon)`), ensuring events spanning the 180° meridian in the Pacific Basin are accurately selected.
+- **Multi-Dimensional Event Filtering:** The events API boundary supports filtering by `hazard`, `severity`, `provider_id`, `country` (case-insensitive location match), and temporal ranges.
+- **Provider Ingestion Resilience:** HTTP ingestion incorporates exponential backoff with randomized jitter (`random.uniform(0.8, 1.2)`) and bounded timeouts to avoid thundering-herd problems and handle upstream rate limiting (HTTP 429).
+
+## GeoAlert Bounded Retries & Notification Delivery Lifecycle (M7.4)
+
+- **Lifecycle States:** `draft -> approved -> queued -> processing -> sent / partially_delivered / failed`.
+- **Bounded Retries:** The retry endpoint (`POST /api/v1/alerts/{id}/retry`) allows re-attempting failed deliveries up to `MAX_DELIVERY_RETRIES = 3`.
+- **Permanent Error Isolation:** Permanent error codes (`opted_out`, `invalid_recipient`, `number_unreachable_permanent`, `channel_unsupported`) are isolated and never retried.
+- **Simulation Safety Fencing:** Alerts marked `is_simulation: true` strictly produce `skipped_simulation` records; outbound provider gateways for SMS/Push are fenced at the server boundary.
+- **Privacy Masking:** All recipient phone numbers and push tokens are masked on read (`mask_contact`) to prevent PII exposure in operational dashboards.
+
+## Mobile Client Offline Queue & Draft Persistence (M7.4)
+
+- **Draft & Queue States:** Reports transition across `draft`, `pending_sync`, `submitted`, and `failed_sync`.
+- **Persistence:** Local drafts and queued reports are persisted securely across app restarts.
+- **Automatic Reconnection & Manual Retry:** Queued reports retry automatically upon network restoration or via manual "Sync now".
+- **Duplicate Preservation (HTTP 409):** If an identical report was submitted recently, HTTP 409 response with `duplicateIncidentId` is handled gracefully, preserving the existing server reference without error or data loss.
+- **Photo Evidence Resilience:** If report submission succeeds but photo upload fails, the report status remains `submitted` while photo status transitions to `failed`, allowing independent photo upload retry.
 
 ## Manual refresh boundary (Phase 1C.2 Stage 1)
 

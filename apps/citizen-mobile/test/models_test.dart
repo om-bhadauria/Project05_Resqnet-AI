@@ -73,6 +73,10 @@ void main() {
       expect(incident.observedStatusLabel, "Active");
       expect(incident.riskLabel, "Estimated risk: High");
       expect(incident.locationSummary, contains("~1100 m precision"));
+      expect(
+        incident.dataClassification,
+        PublicIncidentClassification.operational,
+      );
       expect(incident.isDemo, isFalse);
       expect(incident.observedAt.isUtc, isTrue);
     });
@@ -84,6 +88,68 @@ void main() {
         "data_classification": "demo",
       });
 
+      expect(
+        incident.dataClassification,
+        PublicIncidentClassification.demo,
+      );
+      expect(incident.isDemo, isTrue);
+    });
+
+    test("parses an explicit operational classification", () {
+      final incident = PublicIncident.fromJson({
+        ...sampleIncidentJson(),
+        "is_demo": false,
+        "data_classification": "operational",
+      });
+
+      expect(
+        incident.dataClassification,
+        PublicIncidentClassification.operational,
+      );
+      expect(incident.isDemo, isFalse);
+    });
+
+    test("defaults a missing classification to demo", () {
+      final json = sampleIncidentJson();
+      json.remove("data_classification");
+
+      final incident = PublicIncident.fromJson(json);
+
+      expect(
+        incident.dataClassification,
+        PublicIncidentClassification.demo,
+      );
+      expect(incident.isDemo, isTrue);
+    });
+
+    test("defaults an invalid classification to demo", () {
+      for (final value in <Object?>["live", "", " demo", 1, null]) {
+        final incident = PublicIncident.fromJson({
+          ...sampleIncidentJson(),
+          "data_classification": value,
+        });
+
+        expect(
+          incident.dataClassification,
+          PublicIncidentClassification.demo,
+          reason: "unexpected classification for $value",
+        );
+        expect(incident.isDemo, isTrue);
+      }
+    });
+
+    test("is_demo true overrides a contradictory operational classification",
+        () {
+      final incident = PublicIncident.fromJson({
+        ...sampleIncidentJson(),
+        "is_demo": true,
+        "data_classification": "operational",
+      });
+
+      expect(
+        incident.dataClassification,
+        PublicIncidentClassification.demo,
+      );
       expect(incident.isDemo, isTrue);
     });
 

@@ -1,5 +1,25 @@
 import "package:resqnet_citizen/core/formatters.dart";
 
+enum PublicIncidentClassification {
+  demo("demo"),
+  operational("operational");
+
+  const PublicIncidentClassification(this.apiValue);
+
+  final String apiValue;
+
+  /// Unknown or missing tokens fall back to [demo] so an unclassifiable record
+  /// is never presented as operational.
+  static PublicIncidentClassification fromApiValue(Object? value) {
+    for (final classification in PublicIncidentClassification.values) {
+      if (classification.apiValue == value) {
+        return classification;
+      }
+    }
+    return PublicIncidentClassification.demo;
+  }
+}
+
 class PublicIncident {
   const PublicIncident({
     required this.id,
@@ -12,7 +32,7 @@ class PublicIncident {
     required this.observedStatus,
     required this.estimatedRisk,
     required this.verificationStatus,
-    required this.isDemo,
+    required this.dataClassification,
     this.latitude,
     this.longitude,
     this.precisionMeters,
@@ -31,7 +51,10 @@ class PublicIncident {
   final String observedStatus;
   final String estimatedRisk;
   final String verificationStatus;
-  final bool isDemo;
+  final PublicIncidentClassification dataClassification;
+
+  bool get isDemo =>
+      dataClassification == PublicIncidentClassification.demo;
 
   String get categoryLabel {
     switch (category) {
@@ -82,6 +105,11 @@ class PublicIncident {
       );
     }
     final locationLabel = location["label"];
+    final dataClassification = json["is_demo"] == true
+        ? PublicIncidentClassification.demo
+        : PublicIncidentClassification.fromApiValue(
+            json["data_classification"],
+          );
 
     return PublicIncident(
       id: id,
@@ -102,8 +130,7 @@ class PublicIncident {
         json["verification_status"],
         fallback: "unknown",
       ),
-      isDemo:
-          json["is_demo"] == true || json["data_classification"] == "demo",
+      dataClassification: dataClassification,
     );
   }
 }

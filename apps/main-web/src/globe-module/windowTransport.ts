@@ -32,26 +32,42 @@ export function createWindowTransport(
   windowRef: Window,
   hostOrigin: string | null | undefined,
 ): GlobeTransport | null {
-  const nativeChannel = (
-    windowRef as unknown as Record<string, unknown>
-  )[NATIVE_CHANNEL_NAME] as NativeChannel | undefined;
-  if (typeof nativeChannel?.postMessage === "function") {
-    const post = nativeChannel.postMessage.bind(nativeChannel);
-    return {
-      send: (raw) => post(raw),
-      subscribe: () => () => undefined,
-    };
-  }
+  const getNativePost = () => {
+    const channel = (
+      windowRef as unknown as Record<string, unknown>
+    )[NATIVE_CHANNEL_NAME] as NativeChannel | undefined;
+    return typeof channel?.postMessage === "function"
+      ? channel.postMessage.bind(channel)
+      : null;
+  };
 
   const origin = parseHostOrigin(hostOrigin);
-  if (!origin || windowRef.parent === windowRef) {
+  const isIframe = Boolean(origin && windowRef.parent !== windowRef);
+  const isGlobeHostOrigin =
+    typeof windowRef.location?.origin === "string" &&
+    windowRef.location.origin === "https://appassets.androidplatform.net";
+
+  if (!getNativePost() && !isIframe && !isGlobeHostOrigin) {
     return null;
   }
-  const parent = windowRef.parent;
+
+  const parent = isIframe ? windowRef.parent : null;
 
   return {
-    send: (raw) => parent.postMessage(raw, origin),
+    send: (raw) => {
+      const nativePost = getNativePost();
+      if (nativePost) {
+        nativePost(raw);
+        return;
+      }
+      if (parent && origin) {
+        parent.postMessage(raw, origin);
+      }
+    },
     subscribe: (handler) => {
+      if (!parent || !origin) {
+        return () => undefined;
+      }
       const listener = (event: MessageEvent) => {
         if (event.source !== parent || event.origin !== origin) {
           return;

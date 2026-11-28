@@ -80,6 +80,20 @@ export function primaryProviderName(event: DisasterEvent): string {
   return primarySource(event)?.provider_name ?? "Provider not listed";
 }
 
+export function formatProviderName(providerIdOrName: string): string {
+  const normalized = (providerIdOrName || "").trim().toLowerCase();
+  if (normalized === "eonet" || normalized.includes("eonet")) {
+    return "NASA EONET";
+  }
+  if (normalized === "usgs" || normalized.includes("usgs")) {
+    return "USGS";
+  }
+  if (normalized === "gdacs" || normalized.includes("gdacs")) {
+    return "GDACS";
+  }
+  return providerIdOrName || "Provider not listed";
+}
+
 export function eventTime(event: DisasterEvent): string | null {
   const candidates = [
     event.occurrence_at,

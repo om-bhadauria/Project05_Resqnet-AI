@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 
 import { useAppData } from "../data/AppDataContext";
+import { useOperatorSession } from "../data/OperatorSessionContext";
 import { formatRelativeTime, lastIngestionTimestamp } from "../lib/format";
+import { operatorEntryPath } from "../lib/operatorSession";
 import type { RefreshProviderProgress } from "../lib/types";
 import { summarizeSources } from "../lib/viewModel";
 import ConnectionPanel from "../components/ConnectionPanel";
@@ -12,6 +14,9 @@ import StatePanel from "../components/StatePanel";
 
 export default function SourcesPage() {
   const data = useAppData();
+  const operator = useOperatorSession();
+  const operatorSignedIn = operator.signedIn;
+  const operatorHref = operatorEntryPath("/sources");
   const summary = useMemo(() => summarizeSources(data.sources), [data.sources]);
   const lastIngestion = lastIngestionTimestamp(data.sources);
   const offline = data.connection === "offline";
@@ -62,6 +67,8 @@ export default function SourcesPage() {
 
       <RefreshPanel
         mode={data.mode}
+        operatorSignedIn={operatorSignedIn}
+        operatorEntryPath={operatorHref}
         job={data.refreshJob}
         status={data.refreshStatus}
         active={data.refreshJobActive}
@@ -200,11 +207,13 @@ export default function SourcesPage() {
                 {data.sources.map((source) => {
                   const registered =
                     allowedProviders.size === 0 || allowedProviders.has(source.id);
-                  const providerReason = !registered
-                    ? "This provider is not registered with the live refresh service."
-                    : data.refreshStatus === null
-                      ? "Refresh status is unavailable on this server."
-                      : refreshDisabledReason;
+                  const providerReason = !operatorSignedIn
+                    ? "Operator sign-in is required to refresh provider feeds."
+                    : !registered
+                      ? "This provider is not registered with the live refresh service."
+                      : data.refreshStatus === null
+                        ? "Refresh status is unavailable on this server."
+                        : refreshDisabledReason;
                   return (
                     <DataSourceCard
                       key={source.id}
@@ -212,7 +221,7 @@ export default function SourcesPage() {
                       now={Date.now()}
                       refreshProgress={refreshProgress.get(source.id) ?? null}
                       onRefresh={
-                        registered
+                        operatorSignedIn && registered
                           ? (providerId) => data.startRefresh([providerId])
                           : undefined
                       }

@@ -379,7 +379,9 @@ PublicIncident _incident({
     observedStatus: "observed",
     estimatedRisk: estimatedRisk,
     verificationStatus: verificationStatus,
-    isDemo: isDemo,
+    dataClassification: isDemo
+        ? PublicIncidentClassification.demo
+        : PublicIncidentClassification.operational,
     latitude: latitude,
     longitude: longitude,
   );

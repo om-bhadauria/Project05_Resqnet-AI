@@ -235,6 +235,16 @@ export interface VerificationAction {
   tone: string;
 }
 
+export interface IncidentFilters {
+  search: string;
+  verificationStatus: string;
+  observedStatus: string;
+  estimatedRisk: string;
+  recordMode: string;
+}
+
+export type IncidentSortOption = "priority" | "newest" | "risk" | "status";
+
 export type ViewId = "command" | "operations";
 
 /** min longitude, min latitude, max longitude, max latitude (WGS84). */
@@ -243,6 +253,7 @@ export type BBox = [number, number, number, number];
 export type LayerId =
   | "incidents"
   | "events"
+  | "satellite"
   | "teams"
   | "hospitals"
   | "shelters"
@@ -256,3 +267,171 @@ export interface LayerDefinition {
   available: boolean;
   note: string;
 }
+
+export type AlertSeverity = "info" | "warning" | "critical" | "extreme";
+
+export type AlertStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "queued"
+  | "sent"
+  | "partially_delivered"
+  | "failed"
+  | "cancelled";
+
+export interface GeoAlertItem {
+  id: string;
+  organization_id: string;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  supporting_incident_id: string | null;
+  title: string;
+  message: string;
+  severity: AlertSeverity;
+  status: AlertStatus;
+  target_area_type: string;
+  center_latitude: number | null;
+  center_longitude: number | null;
+  radius_km: number | null;
+  target_zone: string | null;
+  channels: string[];
+  is_simulation: boolean;
+  created_at: string;
+  approved_at: string | null;
+  dispatched_at: string | null;
+}
+
+export type AlertDeliveryStatus =
+  | "simulated"
+  | "prepared"
+  | "awaiting_user_action"
+  | "messaging_app_opened"
+  | "confirmed"
+  | "delivered"
+  | "failed"
+  | "skipped_simulation"
+  | "opted_out"
+  | "cancelled";
+
+export interface AlertDeliveryStats {
+  total_recipients: number;
+  delivered_count: number;
+  failed_count: number;
+  skipped_simulation_count: number;
+  opted_out_count: number;
+  simulated_count?: number;
+  messaging_app_opened_count?: number;
+  by_channel: Record<string, number>;
+}
+
+export interface AlertDeliveryAttempt {
+  id: string;
+  alert_id: string;
+  recipient_user_id: string | null;
+  recipient_contact: string;
+  channel: string;
+  status: AlertDeliveryStatus | string;
+  provider: string;
+  provider_message_id: string | null;
+  error_code: string | null;
+  error_detail: string | null;
+  retry_count: number;
+  dispatched_at: string;
+  delivered_at: string | null;
+}
+
+export interface AlertDeliveriesData {
+  stats: AlertDeliveryStats;
+  attempts: AlertDeliveryAttempt[];
+}
+
+export interface AlertCreatePayload {
+  supporting_incident_id?: string;
+  title: string;
+  message: string;
+  severity: AlertSeverity;
+  target_area_type?: string;
+  center_latitude?: number;
+  center_longitude?: number;
+  radius_km?: number;
+  target_zone?: string;
+  channels?: string[];
+  is_simulation?: boolean;
+  reason: string;
+}
+
+export type SatelliteEvidenceCategory =
+  | "surface_water_observation"
+  | "persistent_surface_water"
+  | "new_surface_water_observation"
+  | "potential_flood_change"
+  | "validated_flood_evidence"
+  | "uncertain"
+  | "baseline_unavailable"
+  | "satellite_unavailable";
+
+export interface SatelliteEvidenceMetadata {
+  product_id?: string | null;
+  mission?: string | null;
+  sensor?: string | null;
+  area_km2: number;
+  evidence_category: SatelliteEvidenceCategory;
+  baseline_status?: string | null;
+  scl_status?: string | null;
+  valid_coverage_percent?: number | null;
+  confidence: string;
+  observed_at?: string | null;
+  limitations: string[];
+  storage_sha256?: string | null;
+  source: string;
+}
+
+export interface SatelliteExtentProperties {
+  id: string;
+  title: string;
+  risk_level: RiskLevel;
+  score: number;
+  confidence: "low" | "medium" | "high";
+  depth_estimate_cm?: number | null;
+  source: string;
+  provenance: string;
+  assessed_at: string;
+  freshness: "current" | "stale" | "unavailable";
+  method_version: string;
+  uncertainty_note: string;
+  is_demo: boolean;
+  satellite_evidence?: SatelliteEvidenceMetadata | null;
+}
+
+export interface SatelliteExtentFeature {
+  type: "Feature";
+  id: string;
+  geometry: {
+    type: "Polygon" | "MultiPolygon";
+    coordinates: number[][][] | number[][][][];
+  };
+  properties: SatelliteExtentProperties;
+}
+
+export interface IncidentSatelliteContext {
+  incident_id: string;
+  latitude: number;
+  longitude: number;
+  satellite_status: "available" | "unavailable";
+  water_detected: boolean;
+  evidence_category: SatelliteEvidenceCategory;
+  sensor?: string | null;
+  mission?: string | null;
+  observed_at?: string | null;
+  area_km2?: number | null;
+  confidence?: string | null;
+  baseline_status?: string | null;
+  scl_status?: string | null;
+  valid_coverage_percent?: number | null;
+  point_risk_score?: number | null;
+  point_risk_level?: string | null;
+  limitations: string[];
+  disclaimer: string;
+}
+

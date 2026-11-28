@@ -38,6 +38,10 @@ export interface PointRiskInputs {
   incident_radius_km: number;
   incident_lookback_minutes: number;
   demo_inputs: boolean;
+  satellite_status?: "available" | "unavailable";
+  satellite_flood_detected?: boolean;
+  satellite_sensor?: string | null;
+  satellite_observed_at?: string | null;
 }
 
 export interface PointRiskAssessment {
@@ -111,6 +115,7 @@ const FACTOR_LABELS: Record<string, string> = {
   current_rainfall: "Current rainfall",
   forecast_rainfall: "Forecast rainfall",
   incident_evidence: "Incident evidence",
+  satellite_flood_observation: "Satellite flood observation",
 };
 
 const RAINFALL_FACTORS: ReadonlySet<string> = new Set([
@@ -186,6 +191,10 @@ function parseInputs(value: unknown): PointRiskInputs | null {
       finiteNumber(value.incident_lookback_minutes) ?? 0,
     ),
     demo_inputs: value.demo_inputs === true,
+    satellite_status: value.satellite_status === "available" ? "available" : "unavailable",
+    satellite_flood_detected: value.satellite_flood_detected === true,
+    satellite_sensor: readNullableString(value.satellite_sensor),
+    satellite_observed_at: readNullableString(value.satellite_observed_at),
   };
 }
 
@@ -364,6 +373,9 @@ export function pointRiskFactorRawText(factor: PointRiskFactor): string {
   if (factor.raw_value === null || !Number.isFinite(factor.raw_value)) {
     return "Not available";
   }
+  if (factor.name === "satellite_flood_observation") {
+    return factor.raw_value >= 0.5 ? "Inundation detected in SAR/optical observation" : "No surface water detected";
+  }
   if (factor.unit === "eligible_reports") {
     const count = Math.round(factor.raw_value);
     return `${count} eligible report${count === 1 ? "" : "s"}`;
@@ -420,6 +432,9 @@ export function pointRiskFactorExclusionReason(
         ? ` in the last ${inputs.incident_lookback_minutes} minutes`
         : "";
     return `Excluded: no eligible verified, corroborated, or under-review incident reports${radius}${lookback}.`;
+  }
+  if (factor.name === "satellite_flood_observation") {
+    return "Excluded: no intersecting Sentinel-1 SAR or Sentinel-2 optical flood observation was available.";
   }
   return "Excluded: this input was not usable for the assessment.";
 }

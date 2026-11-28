@@ -108,6 +108,7 @@ function controllerFor(client, overrides = {}) {
   const deps = {
     client,
     mode: "live",
+    getToken: () => "test-token",
     onJob: (job) => events.jobs.push(job),
     onActiveChange: (active) => events.active.push(active),
     onError: (message) => events.errors.push(message),
@@ -265,6 +266,7 @@ test("refreshing all providers posts one empty body and polls to completion", as
 
   const seen = [];
   const result = await refresh.runRefreshJob(fake.api, {
+    getToken: () => "test-token",
     onJob: (job) => seen.push(job.status),
     pollIntervalMs: 1,
     maxWaitMs: 60_000,
@@ -277,10 +279,14 @@ test("refreshing all providers posts one empty body and polls to completion", as
   assert.equal(fake.calls.post.length, 1);
   assert.equal(fake.calls.post[0].path, "ingestion/refresh");
   assert.deepEqual(fake.calls.post[0].options.body, {});
+  assert.equal(fake.calls.post[0].options.token, "test-token");
   assert.deepEqual(
     fake.calls.get.map((call) => call.path),
     ["ingestion/refresh/job-1", "ingestion/refresh/job-1"],
   );
+  for (const call of fake.calls.get) {
+    assert.equal(call.options.token, "test-token");
+  }
 });
 
 test("refreshing one provider sends only that provider identifier", async () => {
@@ -290,6 +296,7 @@ test("refreshing one provider sends only that provider identifier", async () => 
   const onJob = [];
   await refresh.runRefreshJob(fake.api, {
     providers: ["usgs"],
+    getToken: () => "test-token",
     onJob: (job) => onJob.push(job),
     sleep: async () => {},
     now: () => NOW,
@@ -311,6 +318,7 @@ test("polling stops at a terminal status and never invents success", async () =>
 
   let completed = 0;
   const result = await refresh.runRefreshJob(fake.api, {
+    getToken: () => "test-token",
     onComplete: () => {
       completed += 1;
     },
@@ -329,6 +337,7 @@ test("a stalled job raises a bounded polling timeout instead of hanging", async 
   await assert.rejects(
     () =>
       refresh.runRefreshJob(fake.api, {
+        getToken: () => "test-token",
         maxWaitMs: 0,
         pollIntervalMs: 1,
         now: () => NOW,
@@ -346,6 +355,7 @@ test("an aborted poll makes no further status requests", async () => {
   await assert.rejects(
     () =>
       refresh.pollRefreshJob(fake.api, makeJob({ status: "running" }), {
+        getToken: () => "test-token",
         signal: aborted.signal,
         pollIntervalMs: 1,
         now: () => NOW,
@@ -485,12 +495,74 @@ test("a terminal server job is displayed without polling or reloading", async ()
 });
 
 /* ------------------------------------------------------------------ */
+/* Operator authorization                                              */
+/* ------------------------------------------------------------------ */
+
+test("an anonymous controller refuses to refresh and sends no request", async () => {
+  const fake = fakeApi();
+  const { events, controller } = controllerFor(fake.api, {
+    getToken: () => null,
+  });
+
+  assert.equal(await controller.start(), null);
+  assert.equal(fake.calls.post.length, 0);
+  assert.equal(fake.calls.get.length, 0);
+  assert.deepEqual(events.active, []);
+  assert.match(events.errors.at(-1), /sign-in is required/i);
+  assert.equal(events.complete, 0);
+});
+
+test("tracking a server job anonymously makes no status request", async () => {
+  const fake = fakeApi();
+  const { events, controller } = controllerFor(fake.api, {
+    getToken: () => null,
+  });
+
+  assert.equal(await controller.track(makeJob({ status: "running" })), null);
+  assert.equal(fake.calls.get.length, 0);
+  assert.deepEqual(events.jobs, []);
+});
+
+test("a rejected token clears the session through onUnauthorized without reloading", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(new api.ApiError("http", "raw unauthorized", { status: 401 }));
+  let unauthorized = 0;
+  const { events, controller } = controllerFor(fake.api, {
+    onUnauthorized: () => {
+      unauthorized += 1;
+    },
+  });
+
+  assert.equal(await controller.start(), null);
+  assert.equal(unauthorized, 1);
+  assert.equal(events.complete, 0);
+  assert.deepEqual(events.active, [true, false]);
+});
+
+test("a token that disappears mid-poll stops further anonymous requests", async () => {
+  const fake = fakeApi();
+  fake.postQueue.push(makeJob({ status: "running" }));
+  let token = "test-token";
+  const getToken = () => token;
+  const { events, controller } = controllerFor(fake.api, { getToken });
+
+  const pending = controller.start();
+  token = null;
+  assert.equal(await pending, null);
+  assert.equal(fake.calls.post.length, 1);
+  assert.equal(fake.calls.get.length, 0);
+  assert.match(events.errors.at(-1), /sign-in is required/i);
+});
+
+/* ------------------------------------------------------------------ */
 /* Rendering                                                           */
 /* ------------------------------------------------------------------ */
 
 function panelProps(overrides = {}) {
   return {
     mode: "live",
+    operatorSignedIn: true,
+    operatorEntryPath: "/operator?returnTo=%2Fsources",
     job: null,
     status: statusData(),
     active: false,
@@ -520,8 +592,18 @@ test("the showcase panel explains that live refresh is unavailable", () => {
   assert.equal(html.includes("Refresh all providers"), false);
 });
 
-test("the live panel summarises job status, timing, totals, and provider errors", () => {
-  const job = makeJob({
+test("an anonymous visitor sees a locked panel instead of refresh controls", () => {
+  const html = renderPanel({ operatorSignedIn: false });
+  assert.ok(html.includes("Sign-in required"));
+  assert.ok(html.includes("Provider ingestion is operator-only."));
+  assert.ok(html.includes("No anonymous refresh request is sent."));
+  assert.ok(html.includes("Operator sign-in"));
+  assert.match(html, /href="#\/operator\?returnTo=%2Fsources"/);
+  assert.equal(html.includes("Refresh all providers"), false);
+  assert.equal(html.includes("rq-refresh-trigger"), false);
+});
+
+test("the live panel summarises job status, timing, totals, and provider errors", () => {  const job = makeJob({
     status: "partial",
     started_at: "2026-10-30T07:00:00Z",
     finished_at: "2026-10-30T07:02:05Z",
@@ -675,6 +757,10 @@ function shellProps(overrides = {}) {
     refreshJob: null,
     refreshActive: false,
     refreshCooldownSeconds: 0,
+    operatorSignedIn: true,
+    operatorEmail: "operator@example.test",
+    operatorHref: "/operator?returnTo=%2Fsources",
+    operatorActive: false,
     navOpen: false,
     notice: null,
     onNavigate: () => {},
@@ -693,6 +779,17 @@ function renderShell(overrides = {}) {
     createElement(ui.AppShell, shellProps(overrides), createElement("p", null, "Page")),
   );
 }
+
+test("the header hides refresh from anonymous visitors and links to operator access", () => {
+  const html = renderShell({ operatorSignedIn: false, operatorEmail: null });
+  assert.equal(html.includes("rq-refresh-button"), false);
+  assert.equal(html.includes("Start manual live refresh"), false);
+  assert.match(
+    html,
+    /<a[^>]*class="rq-operator-entry"[^>]*href="#\/operator\?returnTo=%2Fsources"/,
+  );
+  assert.ok(html.includes("Operator access"));
+});
 
 test("the header only spins while a job runs and shows provider progress", () => {
   const idle = renderShell();

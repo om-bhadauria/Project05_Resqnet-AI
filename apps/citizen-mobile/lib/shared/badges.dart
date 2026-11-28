@@ -19,27 +19,27 @@ class StatusBadge extends StatelessWidget {
     final (foreground, background, border) = switch (tone) {
       BadgeTone.accent => (
         const Color(0xFF9DE8FF),
-        const Color(0x1F60D6FF),
-        const Color(0xFF2D5E78),
+        const Color(0x1F68C4E2),
+        const Color(0xFF234C66),
       ),
       BadgeTone.success => (
-        const Color(0xFF9BF0C4),
-        const Color(0x1F6FE3A8),
-        const Color(0xFF2F6B50),
+        const Color(0xFFA8F5D0),
+        const Color(0x1F5FB99C),
+        const Color(0xFF1E523C),
       ),
       BadgeTone.warning => (
-        const Color(0xFFFFD18A),
-        const Color(0x1FFFB84D),
-        const Color(0xFF6A4A1C),
+        const Color(0xFFFFE2A8),
+        const Color(0x1FE0A24E),
+        const Color(0xFF5A3E16),
       ),
       BadgeTone.danger => (
-        const Color(0xFFFFA0A7),
+        const Color(0xFFFFA6AC),
         const Color(0x1FFF5B65),
-        const Color(0xFF6B2A31),
+        const Color(0xFF631F27),
       ),
       BadgeTone.neutral => (
         AppColors.textSecondary,
-        const Color(0x142A4258),
+        const Color(0x141C2E44),
         AppColors.border,
       ),
     };

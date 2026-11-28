@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import random
 import time
 
 import httpx
@@ -76,6 +77,8 @@ class HttpxHttpClient:
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
         user_agent: str = DEFAULT_USER_AGENT,
         backoff_seconds: float = 0.5,
+        jitter: bool = False,
+        jitter_fn: Callable[[], float] | None = None,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] | None = None,
         now_factory: Callable[[], datetime] | None = None,
@@ -91,6 +94,8 @@ class HttpxHttpClient:
         self._max_response_bytes = max_response_bytes
         self._user_agent = user_agent
         self._backoff_seconds = max(0.0, backoff_seconds)
+        self._jitter = jitter
+        self._jitter_fn = jitter_fn
         self._sleep = sleep or time.sleep
         self._now = now_factory or (lambda: datetime.now(timezone.utc))
         self._client = httpx.Client(
@@ -98,6 +103,14 @@ class HttpxHttpClient:
             follow_redirects=True,
             transport=transport,
         )
+
+    def _calculate_sleep(self, attempt: int) -> float:
+        base = self._backoff_seconds * (2 ** (attempt - 1))
+        if self._jitter_fn is not None:
+            return base * self._jitter_fn()
+        if self._jitter:
+            return base * random.uniform(0.8, 1.2)
+        return base
 
     def close(self) -> None:
         self._client.close()
@@ -133,14 +146,14 @@ class HttpxHttpClient:
                 last_category = SourceErrorCategory.timeout
                 last_detail = "provider request timed out"
                 if attempt < attempts:
-                    self._sleep(self._backoff_seconds * (2 ** (attempt - 1)))
+                    self._sleep(self._calculate_sleep(attempt))
                     continue
                 raise ProviderFetchError(last_category, last_detail)
             except httpx.HTTPError:
                 last_category = SourceErrorCategory.unavailable
                 last_detail = "provider connection failed"
                 if attempt < attempts:
-                    self._sleep(self._backoff_seconds * (2 ** (attempt - 1)))
+                    self._sleep(self._calculate_sleep(attempt))
                     continue
                 raise ProviderFetchError(last_category, last_detail)
 
@@ -174,7 +187,7 @@ class HttpxHttpClient:
             last_detail = f"provider returned HTTP {status_code}"
             response.close()
             if _retryable_status(status_code) and attempt < attempts:
-                self._sleep(self._backoff_seconds * (2 ** (attempt - 1)))
+                self._sleep(self._calculate_sleep(attempt))
                 continue
             raise ProviderFetchError(last_category, last_detail)
 

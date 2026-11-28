@@ -19,6 +19,7 @@ export * as format from "../lib/format";
 export * as viewModel from "../lib/viewModel";
 export * as showcase from "../lib/showcase";
 export * as refresh from "../lib/refresh";
+export * as operatorSession from "../lib/operatorSession";
 export * as api from "../lib/api";
 export * as eventDetail from "../lib/eventDetail";
 export * as hazards from "../lib/hazards";
@@ -52,6 +53,9 @@ export { default as EventDetailActions } from "../components/EventDetailActions"
 export { default as EventUnavailable } from "../components/EventUnavailable";
 export { default as DataSourceCard } from "../components/DataSourceCard";
 export { default as RefreshPanel } from "../components/RefreshPanel";
+export { default as OperatorPage } from "../pages/OperatorPage";
+export { AppDataProvider } from "../data/AppDataContext";
+export { OperatorSessionProvider } from "../data/OperatorSessionContext";
 export { default as MapLayers } from "../components/MapLayers";
 export { default as MapLegend } from "../components/MapLegend";
 export { default as MapSearch } from "../components/MapSearch";
