@@ -47,7 +47,7 @@ The current interface does not yet implement password reset, MFA, token revocati
 
 ### Manual official-source refresh
 
-Phase 1C.2 Stage 1 adds a public, unauthenticated trigger that runs the registered Phase 1B adapters (GDACS, NASA EONET, USGS) on demand. It is deliberately narrow:
+Phase 1C.2 Stage 1 adds an authenticated, operator-scoped trigger that runs the registered Phase 1B adapters (GDACS, NASA EONET, USGS) on demand. It is deliberately narrow:
 
 - Only code-registered provider identifiers are accepted. There is no URL, command, module path, feed configuration, credential, or user-supplied code parameter, so the endpoint cannot be turned into a proxy for arbitrary outbound requests.
 - The job runs server-side with bounded provider timeouts and limited retries. The outbound client is created once per process; no request is made without an explicit trigger.
@@ -56,10 +56,10 @@ Phase 1C.2 Stage 1 adds a public, unauthenticated trigger that runs the register
 - Envelopes expose only job status, provider counters and timestamps, a whitelisted error category, and a bounded sanitized `error_detail`. Feed URLs, response bodies, headers, client addresses, credentials, and stack traces are never returned or logged. Provider failure detail is truncated to 200 characters and whitespace-normalized.
 - Provider failures are isolated and never delete previously ingested events. A job is reported as `succeeded` only when every requested provider succeeded; incomplete runs are `partial` or `failed`.
 - A restart marks in-flight jobs `interrupted` and releases the slot. They are not resumed automatically.
-- The endpoint has **no authentication or authorization**. CORS is not authentication; a non-browser client or an allowed origin can trigger it. The rate limit, cooldown, allowlist, single-flight guard, and timeouts reduce abuse but do not establish identity or accountability. Production requires an authenticated, authorized, audited operator boundary (or an internal network restriction) before this endpoint is exposed.
+- **Authentication and authorization are required.** The endpoint accepts only callers with the `rescue_operator` role, validated via the standard bearer-token mechanism. Anonymous requests receive `401`; authenticated non-operator roles (`citizen`, `verifier`) receive `403`. Every accepted trigger writes an audit event recording the actor, requested providers, job identifier, and final outcome.
 - The limiter and worker are process-local. Multiple workers multiply the effective trigger rate, and there is no distributed queue, retry budget, per-provider quota, or job retention policy. The job table persists operational metadata only and is not an ingestion audit log.
 
-These are development/demo controls, not a production abuse-prevention design.
+These controls satisfy the baseline for operator-authorized ingestion. Production deployment additionally requires a shared rate limiter and single-flight guard for horizontally scaled deployments.
 
 ### Satellite catalog discovery (Phase 2A)
 

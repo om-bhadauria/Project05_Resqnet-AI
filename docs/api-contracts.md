@@ -83,7 +83,7 @@ Use 400 for malformed JSON, 401 for missing/invalid auth, 403 for authorization 
 | GET /weather/context | Read provider-attributed rainfall context for a WGS84 point | Implemented local public read-only |
 | GET /ingestion/refresh/status | Read the active/latest manual refresh job and cooldown | Implemented local public read-only |
 | GET /ingestion/refresh | List recent manual refresh jobs | Implemented local public read-only |
-| POST /ingestion/refresh | Queue a manual refresh of allowlisted official providers | Implemented local public trigger; no scheduler |
+| POST /ingestion/refresh | Queue a manual refresh of allowlisted official providers | Implemented; `rescue_operator` token required |
 | GET /ingestion/refresh/{job_id} | Read one refresh job's provider progress and totals | Implemented local public read-only |
 | GET /satellite/provider | Read satellite catalog capability without credentials | Implemented local public read-only |
 | POST /satellite/aois | Register an analysis AOI | Implemented; verifier or rescue-operator token required |
@@ -460,7 +460,7 @@ The machine-readable schema is `shared/contracts/weather_context.v1.json`.
 
 ### Manual official-source refresh
 
-Four endpoints expose an explicit, operator-triggered refresh of the Phase 1B provider adapters (GDACS, NASA EONET, USGS). They are public local endpoints, perform no scheduled or automatic ingestion, and accept only code-registered provider identifiers. No URL, command, adapter module, feed configuration, credential, or user-supplied code is accepted.
+Four endpoints expose an explicit, operator-triggered refresh of the Phase 1B provider adapters (GDACS, NASA EONET, USGS). They require a `rescue_operator` bearer token, perform no scheduled or automatic ingestion, and accept only code-registered provider identifiers. No URL, command, adapter module, feed configuration, credential, or user-supplied code is accepted. Anonymous requests receive `401`; authenticated non-operator roles (`citizen`, `verifier`) receive `403`. Every accepted trigger writes an audit event recording the actor, requested providers, job identifier, and final outcome.
 
 - **POST /api/v1/ingestion/refresh** — optional body `{"providers": ["gdacs"]}`. Omitting the body or sending `{}` refreshes every registered provider. Unknown, duplicated, or empty identifiers return `422`; extra fields are rejected. Returns **202** immediately with the queued job and never waits for provider feeds. The work runs on a single in-process worker, one provider at a time, through `IngestionService`, so content hashing, idempotency, deduplication, and provider isolation keep their Phase 1B behavior.
 - **GET /api/v1/ingestion/refresh/{job_id}** — poll one job. Unknown IDs return `404`.
