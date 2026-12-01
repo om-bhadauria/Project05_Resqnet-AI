@@ -36,6 +36,7 @@ def test_production_settings_do_not_fall_back_to_sqlite_or_ephemeral_secret(
     monkeypatch.delenv("RESQNET_DATABASE_URL", raising=False)
     monkeypatch.delenv("RESQNET_TOKEN_SECRET", raising=False)
     monkeypatch.setenv("RESQNET_SEED_DEMO_DATA", "false")
+    monkeypatch.setattr("app.core.config.load_backend_env", lambda: None)
 
     with pytest.raises(RuntimeError, match="RESQNET_DATABASE_URL"):
         Settings.from_environment()

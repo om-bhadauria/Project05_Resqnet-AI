@@ -223,6 +223,7 @@ def _run_alembic(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]
     }
     env["RESQNET_ENV"] = "test"
     env["RESQNET_TOKEN_SECRET"] = "target-guard-test-secret"
+    env["RESQNET_DATABASE_URL"] = ""
     return subprocess.run(
         [
             sys.executable,

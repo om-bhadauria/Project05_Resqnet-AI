@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+
 from app.core.models import (
     Base,
     IncidentModel,
@@ -28,20 +29,21 @@ from app.core.models import (
 )
 from app.main import create_app
 from app.satellite.ingest import ingest_acquisition_to_database
+from tests.conftest import settings_for
 
 
 @pytest.fixture
-def test_setup():
-    app = create_app()
+def test_setup(tmp_path: Path):
+    settings = settings_for(tmp_path / "resqnet-test.db")
+    app = create_app(settings)
     Base.metadata.create_all(app.state.database.engine)
-    client = TestClient(app)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path_storage = Path(tmp_dir)
 
         # Ingest a real extent using the tested ingestion bridge
         prod_id = f"S1A_IW_GRDH_TEST_{uuid4().hex[:6]}"
-        derived_dir = tmp_path / "derived" / prod_id
+        derived_dir = tmp_path_storage / "derived" / prod_id
         derived_dir.mkdir(parents=True, exist_ok=True)
         gj_file = derived_dir / f"{prod_id}_water_polygons.geojson"
         fc_dict = {
@@ -94,7 +96,7 @@ def test_setup():
             "acquired_assets": [
                 {
                     "name": "vv",
-                    "file_path": str(tmp_path / "test_vv.tif"),
+                    "file_path": str(tmp_path_storage / "test_vv.tif"),
                     "size_bytes": 1024,
                     "sha256": "c" * 64,
                 }
@@ -117,16 +119,17 @@ def test_setup():
             },
         }
 
-        with app.state.database.session() as session:
-            ingest_info = ingest_acquisition_to_database(
-                session=session,
-                product=product,
-                crop_result=crop_result,
-                proc_result=proc_result,
-                storage_root=tmp_path,
-            )
+        with TestClient(app) as client:
+            with app.state.database.session() as session:
+                ingest_info = ingest_acquisition_to_database(
+                    session=session,
+                    product=product,
+                    crop_result=crop_result,
+                    proc_result=proc_result,
+                    storage_root=tmp_path_storage,
+                )
 
-        yield client, app, ingest_info
+            yield client, app, ingest_info
 
 
 def test_satellite_extents_in_risk_assessments(test_setup):

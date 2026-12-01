@@ -55,7 +55,7 @@ def test_db_check_migrated_database(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert res["connected"] is True
     assert res["dialect"] == "sqlite"
     assert res["status"] == "healthy"
-    assert res["alembic_revision"] == "20261126_0009"
+    assert res["alembic_revision"] == "cdc98fdc5093"
     assert "incidents" in res["tables_found"]
     assert "alerts" in res["tables_found"]
     assert "alert_delivery_attempts" in res["tables_found"]

@@ -824,7 +824,7 @@ def test_migration_chain_adds_storage_columns(tmp_path: Path) -> None:
         ]
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     # The head revision should include the asset_metadata migration
-    assert revision in ("20261106_0008", "e94585164f89", "20261126_0009")
+    assert revision == "cdc98fdc5093"
     assert {
         "storage_status",
         "storage_locator",
