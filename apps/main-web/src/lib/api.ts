@@ -80,6 +80,12 @@ export interface MutationOptions {
 
 export interface ApiClientConfig {
   baseUrl: string;
+  /**
+   * When true, constructing the client with an empty base URL succeeds instead
+   * of throwing synchronously during React render; requests reject with an
+   * ApiError("configuration", ...) so UI boundaries stay mounted.
+   */
+  allowUnconfigured?: boolean;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
   retries?: number;
@@ -87,9 +93,15 @@ export interface ApiClientConfig {
   sleep?: (ms: number) => Promise<void>;
 }
 
+export const MISSING_API_CONFIG_MESSAGE =
+  "Live API connection is not configured: set VITE_API_BASE_URL for this production build.";
+
 const IS_PRODUCTION_BUILD = import.meta.env.PROD === true;
 
-export function resolveApiBaseUrl(env: unknown): string {
+export function resolveApiBaseUrl(
+  env: unknown,
+  options: { isProd?: boolean } = {},
+): string {
   const raw =
     env && typeof env === "object"
       ? (env as Record<string, unknown>).VITE_API_BASE_URL
@@ -100,10 +112,26 @@ export function resolveApiBaseUrl(env: unknown): string {
   // A production bundle must never fall back to a developer loopback URL.
   // Returning an empty value makes ApiClient fail closed with a configuration
   // error instead of silently pointing a deployed site at localhost.
-  if (IS_PRODUCTION_BUILD) {
+  if (IS_PRODUCTION_BUILD || options.isProd === true) {
     return "";
   }
   return DEFAULT_API_BASE_URL;
+}
+
+/**
+ * Create a browser ApiClient without throwing synchronously during React render
+ * when VITE_API_BASE_URL is absent in production. Any request issued by an
+ * unconfigured client still rejects cleanly with ApiError("configuration").
+ */
+export function createConfiguredApiClient(
+  env: unknown = import.meta.env,
+  options: { isProd?: boolean; baseUrlOverride?: string } = {},
+): ApiClient {
+  const baseUrl =
+    typeof options.baseUrlOverride === "string"
+      ? options.baseUrlOverride
+      : resolveApiBaseUrl(env, { isProd: options.isProd });
+  return new ApiClient({ baseUrl, allowUnconfigured: true });
 }
 
 export function buildQueryString(
@@ -177,6 +205,7 @@ const defaultSleep = (ms: number) =>
 
 export class ApiClient {
   readonly baseUrl: string;
+  readonly isConfigured: boolean;
   private readonly fetchImpl: FetchLike;
   private readonly timeoutMs: number;
   private readonly retries: number;
@@ -186,18 +215,25 @@ export class ApiClient {
 
   constructor(config: ApiClientConfig) {
     const baseUrl = config.baseUrl.trim().replace(/\/+$/, "");
-    if (!baseUrl) {
+    if (!baseUrl && !config.allowUnconfigured) {
       throw new ApiError(
         "configuration",
         "An API base URL is required to load disaster data.",
       );
     }
     this.baseUrl = baseUrl;
+    this.isConfigured = baseUrl.length > 0;
     this.fetchImpl = config.fetchImpl ?? ((input, init) => fetch(input, init));
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.retries = config.retries ?? DEFAULT_RETRIES;
     this.backoffMs = config.backoffMs ?? 400;
     this.sleep = config.sleep ?? defaultSleep;
+  }
+
+  private assertConfigured(): void {
+    if (!this.isConfigured) {
+      throw new ApiError("configuration", MISSING_API_CONFIG_MESSAGE);
+    }
   }
 
   url(path: string, query?: Record<string, QueryValue>): string {
@@ -212,6 +248,7 @@ export class ApiClient {
    * aborting must not cancel another caller's work.
    */
   async get<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    this.assertConfigured();
     const url = this.url(path, options.query);
     if (options.signal || options.token) {
       return (await this.request(url, options.signal, {
@@ -236,6 +273,7 @@ export class ApiClient {
     path: string,
     options: RequestOptions = {},
   ): Promise<PaginatedEnvelope<T>> {
+    this.assertConfigured();
     const url = this.url(path, options.query);
     if (options.signal || options.token) {
       const payload = await this.request(url, options.signal, {
@@ -294,6 +332,7 @@ export class ApiClient {
       retries?: number;
     } = {},
   ): Promise<unknown> {
+    this.assertConfigured();
     if (callerSignal?.aborted) {
       throw new ApiError("aborted", "The request was cancelled.");
     }

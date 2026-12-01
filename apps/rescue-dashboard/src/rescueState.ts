@@ -13,6 +13,7 @@ import type {
   IncidentFilters,
   IncidentSortOption,
   LayerDefinition,
+  LoginData,
   RescueTask,
   RiskLevel,
   Team,
@@ -20,6 +21,95 @@ import type {
   VerificationAction,
   VerificationStatus,
 } from "./types";
+
+export const DEFAULT_LOCAL_API_BASE_URL = "http://localhost:8000/api/v1";
+export const MISSING_PRODUCTION_API_MESSAGE =
+  "This dashboard build is missing its production API endpoint.";
+export const SESSION_EXPIRY_SKEW_MS = 5_000;
+
+/**
+ * Resolve the API base URL once. Production builds fail closed with an empty
+ * string when `VITE_API_BASE_URL` is unset instead of pointing at localhost.
+ */
+export function resolveRescueApiBaseUrl(env: unknown, isDev: boolean): string {
+  const raw =
+    env && typeof env === "object"
+      ? (env as Record<string, unknown>).VITE_API_BASE_URL
+      : undefined;
+  if (typeof raw === "string") {
+    const normalized = raw.trim().replace(/\/+$/, "");
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return isDev ? DEFAULT_LOCAL_API_BASE_URL : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/**
+ * Validate the backend login envelope payload without inventing defaults.
+ * Malformed payloads fail closed so an incomplete session is never kept.
+ */
+export function parseLoginData(payload: unknown): LoginData {
+  if (!isRecord(payload)) {
+    throw new Error("The login service returned an unexpected response.");
+  }
+  const token = nonEmptyString(payload.access_token);
+  const tokenType = nonEmptyString(payload.token_type);
+  const expiresIn = payload.expires_in;
+  const user = payload.user;
+  if (
+    !token ||
+    !tokenType ||
+    tokenType.toLowerCase() !== "bearer" ||
+    typeof expiresIn !== "number" ||
+    !Number.isFinite(expiresIn) ||
+    expiresIn <= 0 ||
+    !isRecord(user)
+  ) {
+    throw new Error("The login service returned an unexpected response.");
+  }
+  const id = nonEmptyString(user.id);
+  const organizationId = nonEmptyString(user.organization_id);
+  const email = nonEmptyString(user.email);
+  const role = nonEmptyString(user.role);
+  if (!id || !organizationId || !email || !role) {
+    throw new Error("The login service returned an unexpected account record.");
+  }
+  return {
+    access_token: token,
+    token_type: tokenType,
+    expires_in: expiresIn,
+    user: { id, organization_id: organizationId, email, role },
+    ...(typeof payload.demo_session === "boolean"
+      ? { demo_session: payload.demo_session }
+      : {}),
+  };
+}
+
+export function computeSessionExpiresAt(
+  expiresInSeconds: number,
+  nowMs: number = Date.now(),
+): number {
+  return nowMs + expiresInSeconds * 1000;
+}
+
+export function isRescueSessionExpired(
+  expiresAtMs: number | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (expiresAtMs === null) {
+    return false;
+  }
+  return nowMs >= expiresAtMs - SESSION_EXPIRY_SKEW_MS;
+}
 
 export function displayLabel(value: string): string {
   return value.replaceAll("_", " ");
@@ -39,16 +129,21 @@ export function shortId(value: string): string {
     : value;
 }
 
-export async function readError(response: Response): Promise<string> {
+export async function readError(
+  response: Response,
+  options: { isProd?: boolean } = {},
+): Promise<string> {
+  const isProd = options.isProd === true;
+  const apiLabel = isProd ? "API" : "local API";
+  const signInHint = isProd
+    ? " Sign in with an authorized verifier or rescue operator account."
+    : " Sign in with a seeded verifier or rescue operator account.";
   try {
     const body = (await response.json()) as {
       error?: { message?: string };
     };
     if (response.status === 401) {
-      return (
-        (body.error?.message ?? "Authentication is required.") +
-        " Sign in with a seeded verifier or rescue operator account."
-      );
+      return (body.error?.message ?? "Authentication is required.") + signInHint;
     }
     if (response.status === 403) {
       return (
@@ -56,9 +151,9 @@ export async function readError(response: Response): Promise<string> {
         " This action is not available to the current role."
       );
     }
-    return body.error?.message ?? "The local API rejected the request.";
+    return body.error?.message ?? `The ${apiLabel} rejected the request.`;
   } catch {
-    return "The local API rejected the request.";
+    return `The ${apiLabel} rejected the request.`;
   }
 }
 

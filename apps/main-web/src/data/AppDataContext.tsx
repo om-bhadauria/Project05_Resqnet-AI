@@ -12,9 +12,10 @@ import type { ReactNode } from "react";
 import {
   ApiClient,
   ApiError,
+  MISSING_API_CONFIG_MESSAGE,
+  createConfiguredApiClient,
   errorMessage,
   isAbortError,
-  resolveApiBaseUrl,
 } from "../lib/api";
 import { RefreshController } from "../lib/refresh";
 import {
@@ -102,44 +103,64 @@ async function loadEventSnapshot(
   return { events, total, truncated: events.length < total };
 }
 
-export function AppDataProvider({ children }: { children: ReactNode }) {
+export function AppDataProvider({
+  children,
+  apiClient,
+  env,
+  isProd,
+}: {
+  children: ReactNode;
+  apiClient?: ApiClient;
+  env?: unknown;
+  isProd?: boolean;
+}) {
+  const effectiveEnv = env ?? import.meta.env;
   const showcaseRequested = useMemo(
-    () => isShowcaseRequested(import.meta.env),
-    [],
+    () => isShowcaseRequested(effectiveEnv),
+    [effectiveEnv],
   );
   const [client] = useState(
-    () => new ApiClient({ baseUrl: resolveApiBaseUrl(import.meta.env) }),
+    () => apiClient ?? createConfiguredApiClient(effectiveEnv, { isProd }),
   );
+  const unconfigured = !showcaseRequested && !client.isConfigured;
   const operator = useOperatorSession();
   const getOperatorToken = operator.getToken;
   const expireOperator = operator.expire;
   const operatorSignedIn = operator.session !== null;
 
   const [connection, setConnection] = useState<ConnectionMode>(
-    showcaseRequested ? "offline" : "checking",
+    showcaseRequested || unconfigured ? "offline" : "checking",
   );
-  const [connectionDetail, setConnectionDetail] = useState<string | null>(null);
+  const [connectionDetail, setConnectionDetail] = useState<string | null>(
+    unconfigured ? MISSING_API_CONFIG_MESSAGE : null,
+  );
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthData | null>(null);
 
   const [hazards, setHazards] = useState<HazardTaxonomy | null>(null);
   const [hazardsState, setHazardsState] = useState<LoadState>(
-    showcaseRequested ? "idle" : "loading",
+    showcaseRequested ? "idle" : unconfigured ? "error" : "loading",
   );
-  const [hazardsError, setHazardsError] = useState<string | null>(null);
+  const [hazardsError, setHazardsError] = useState<string | null>(
+    unconfigured ? MISSING_API_CONFIG_MESSAGE : null,
+  );
 
   const [sources, setSources] = useState<DataSourceRecord[]>([]);
   const [sourcesState, setSourcesState] = useState<LoadState>(
-    showcaseRequested ? "idle" : "loading",
+    showcaseRequested ? "idle" : unconfigured ? "error" : "loading",
   );
-  const [sourcesError, setSourcesError] = useState<string | null>(null);
+  const [sourcesError, setSourcesError] = useState<string | null>(
+    unconfigured ? MISSING_API_CONFIG_MESSAGE : null,
+  );
   const [sourcesTotal, setSourcesTotal] = useState(0);
 
   const [events, setEvents] = useState<DisasterEvent[]>([]);
   const [eventsState, setEventsState] = useState<LoadState>(
-    showcaseRequested ? "idle" : "loading",
+    showcaseRequested ? "idle" : unconfigured ? "error" : "loading",
   );
-  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventsError, setEventsError] = useState<string | null>(
+    unconfigured ? MISSING_API_CONFIG_MESSAGE : null,
+  );
   const [eventsTotal, setEventsTotal] = useState(0);
   const [eventsTruncated, setEventsTruncated] = useState(false);
 
@@ -245,6 +266,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setRefreshJob(null);
       setRefreshJobActive(false);
       setRefreshCooldownSeconds(0);
+      setIsRefreshing(false);
+      return;
+    }
+
+    if (!client.isConfigured) {
+      setHealth(null);
+      setConnection("offline");
+      setConnectionDetail(MISSING_API_CONFIG_MESSAGE);
+      setLastCheckedAt(new Date().toISOString());
+      setHazardsState("error");
+      setHazardsError(MISSING_API_CONFIG_MESSAGE);
+      setSourcesState("error");
+      setSourcesError(MISSING_API_CONFIG_MESSAGE);
+      setEventsState("error");
+      setEventsError(MISSING_API_CONFIG_MESSAGE);
       setIsRefreshing(false);
       return;
     }

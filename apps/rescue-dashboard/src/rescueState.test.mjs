@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  DEFAULT_LOCAL_API_BASE_URL,
   EMPTY_INCIDENT_FILTERS,
   MAP_LAYERS,
   VERIFICATION_TRANSITIONS,
   activeTaskForIncident,
   buildKpis,
   computeIncidentSummary,
+  computeSessionExpiresAt,
   displayLabel,
   eventCoordinates,
   filterIncidents,
@@ -15,9 +17,12 @@ import {
   fitView,
   incidentCoordinates,
   isRescueEligible,
+  isRescueSessionExpired,
+  parseLoginData,
   prioritizeIncidents,
   projectMercator,
   readError,
+  resolveRescueApiBaseUrl,
   shortId,
   sortIncidents,
   teamName,
@@ -454,4 +459,71 @@ test("teamName resolves assigned team or falls back to short identifier", () => 
   assert.equal(teamName(teams, null), "Unassigned");
   assert.equal(teamName(teams, "10000000-0000-4000-8000-000000000099"), "Alpha Squad");
   assert.equal(teamName(teams, "20000000-0000-4000-8000-000000000088"), "20000000…0088");
+});
+
+test("resolveRescueApiBaseUrl fails closed in production and normalizes trailing slashes", () => {
+  assert.equal(resolveRescueApiBaseUrl({}, false), "");
+  assert.equal(resolveRescueApiBaseUrl({ VITE_API_BASE_URL: "   " }, false), "");
+  assert.equal(resolveRescueApiBaseUrl({}, true), DEFAULT_LOCAL_API_BASE_URL);
+  assert.equal(
+    resolveRescueApiBaseUrl(
+      { VITE_API_BASE_URL: " https://api.resqnet.example/api/v1/// " },
+      false,
+    ),
+    "https://api.resqnet.example/api/v1",
+  );
+});
+
+test("parseLoginData validates the backend auth contract and rejects malformed payloads", () => {
+  const valid = parseLoginData({
+    access_token: "tok.sig",
+    token_type: "bearer",
+    expires_in: 3600,
+    user: {
+      id: "u-1",
+      organization_id: "org-1",
+      email: "operator@agency.example",
+      role: "rescue_operator",
+    },
+  });
+  assert.equal(valid.access_token, "tok.sig");
+  assert.equal(valid.user.role, "rescue_operator");
+
+  for (const bad of [
+    null,
+    {},
+    { access_token: "", token_type: "bearer", expires_in: 3600, user: {} },
+    { access_token: "tok", token_type: "basic", expires_in: 3600, user: { id: "1", organization_id: "o", email: "a@b", role: "verifier" } },
+    { access_token: "tok", token_type: "bearer", expires_in: 0, user: { id: "1", organization_id: "o", email: "a@b", role: "verifier" } },
+    { access_token: "tok", token_type: "bearer", expires_in: 3600, user: { id: "1" } },
+  ]) {
+    assert.throws(() => parseLoginData(bad));
+  }
+});
+
+test("isRescueSessionExpired enforces expiry skew", () => {
+  const now = 1_000_000;
+  const expiresAt = computeSessionExpiresAt(60, now);
+  assert.equal(isRescueSessionExpired(null, now), false);
+  assert.equal(isRescueSessionExpired(expiresAt, now), false);
+  assert.equal(isRescueSessionExpired(expiresAt, expiresAt - 5_000), true);
+  assert.equal(isRescueSessionExpired(expiresAt, expiresAt + 1), true);
+});
+
+test("readError uses production-appropriate messages when isProd is true", async () => {
+  const msg401 = await readError(
+    jsonResponse({ error: { message: "Invalid email or password." } }, 401),
+    { isProd: true },
+  );
+  assert.equal(
+    msg401,
+    "Invalid email or password. Sign in with an authorized verifier or rescue operator account.",
+  );
+  assert.doesNotMatch(msg401, /seeded/i);
+
+  const msg500 = await readError(new Response("bad gateway", { status: 502 }), {
+    isProd: true,
+  });
+  assert.equal(msg500, "The API rejected the request.");
+  assert.doesNotMatch(msg500, /local API/i);
 });

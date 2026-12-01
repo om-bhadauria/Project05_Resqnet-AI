@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
+  apiBaseUrl,
   assignTask,
   changeTaskStatus,
   createDemoSession,
@@ -18,12 +19,16 @@ import {
   transitionVerification,
 } from "./api";
 import {
+  MISSING_PRODUCTION_API_MESSAGE,
   REVIEW_ROLES,
+  SESSION_EXPIRY_SKEW_MS,
   VERIFICATION_TRANSITIONS,
   activeTaskForIncident,
   buildKpis,
+  computeSessionExpiresAt,
   displayLabel,
   isRescueEligible,
+  isRescueSessionExpired,
   prioritizeIncidents,
   shortId,
 } from "./rescueState";
@@ -79,14 +84,17 @@ export default function App() {
   const autoLoginStarted = useRef(false);
 
   const [token, setToken] = useState<string | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [demoSession, setDemoSession] = useState(false);
   const [password, setPassword] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authFeedback, setAuthFeedback] = useState<string | null>(
-    DISABLE_AUTO_LOGIN
-      ? "Manual authentication is enabled for this build."
-      : "A local demo operator session opens automatically when the backend permits it.",
+    !apiBaseUrl
+      ? MISSING_PRODUCTION_API_MESSAGE
+      : DISABLE_AUTO_LOGIN
+        ? "Manual authentication is enabled for this build."
+        : "A local demo operator session opens automatically when the backend permits it.",
   );
   const [view, setView] = useState<ViewId>("command");
 
@@ -245,6 +253,7 @@ export default function App() {
 
   const endSession = useCallback((message: string | null) => {
     setToken(null);
+    setSessionExpiresAt(null);
     setSessionUser(null);
     setDemoSession(false);
     setDemoState("idle");
@@ -268,6 +277,7 @@ export default function App() {
 
   const applySession = useCallback((data: LoginData, isDemo: boolean) => {
     setToken(data.access_token);
+    setSessionExpiresAt(computeSessionExpiresAt(data.expires_in));
     setSessionUser(data.user);
     setDemoSession(isDemo);
     setDemoState("idle");
@@ -525,6 +535,21 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (!token || sessionExpiresAt === null) {
+      return;
+    }
+    if (isRescueSessionExpired(sessionExpiresAt)) {
+      endSession("Your operator session expired. Sign in again to continue.");
+      return;
+    }
+    const remaining = sessionExpiresAt - SESSION_EXPIRY_SKEW_MS - Date.now();
+    const timer = window.setTimeout(() => {
+      endSession("Your operator session expired. Sign in again to continue.");
+    }, Math.min(remaining, 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [token, sessionExpiresAt, endSession]);
+
+  useEffect(() => {
     if (!token || !sessionUser || !REVIEW_ROLES.includes(sessionUser.role)) {
       return;
     }
@@ -592,9 +617,13 @@ export default function App() {
 
   function signOut() {
     endSession(
-      DISABLE_AUTO_LOGIN
-        ? "Local session ended. Sign in with an existing account to reopen operations."
-        : "Local demo session ended. Reopen the demo session to continue.",
+      !apiBaseUrl
+        ? MISSING_PRODUCTION_API_MESSAGE
+        : PRODUCTION_BUILD
+          ? "Session ended. Sign in with an authorized account to reopen operations."
+          : DISABLE_AUTO_LOGIN
+            ? "Local session ended. Sign in with an existing account to reopen operations."
+            : "Local demo session ended. Reopen the demo session to continue.",
     );
     setAutoLoginNote(
       DISABLE_AUTO_LOGIN
@@ -793,6 +822,7 @@ export default function App() {
         feedback={authFeedback}
         isAuthenticating={isAuthenticating}
         showDemoAccounts={!PRODUCTION_BUILD}
+        apiConfigured={Boolean(apiBaseUrl)}
         onPasswordChange={setPassword}
         onSubmit={(email, submittedPassword) =>
           void signIn(email, submittedPassword)

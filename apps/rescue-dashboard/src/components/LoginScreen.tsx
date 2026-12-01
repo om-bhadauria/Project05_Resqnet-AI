@@ -7,6 +7,7 @@ interface LoginScreenProps {
   feedback: string | null;
   isAuthenticating: boolean;
   showDemoAccounts: boolean;
+  apiConfigured?: boolean;
   onPasswordChange: (value: string) => void;
   onSubmit: (email: string, password: string) => void;
 }
@@ -16,6 +17,7 @@ export function LoginScreen({
   feedback,
   isAuthenticating,
   showDemoAccounts,
+  apiConfigured = true,
   onPasswordChange,
   onSubmit,
 }: LoginScreenProps) {
@@ -92,7 +94,9 @@ export function LoginScreen({
       </section>
 
       <section className="auth-panel">
-        <p className="eyebrow">AUTHORIZED LOCAL ACCESS</p>
+        <p className="eyebrow">
+          {showDemoAccounts ? "AUTHORIZED LOCAL ACCESS" : "AUTHORIZED ACCESS"}
+        </p>
         <h2>Command center sign-in</h2>
 
         <form className="auth-form" onSubmit={submit}>
@@ -105,7 +109,11 @@ export function LoginScreen({
               autoComplete="username"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="name@organization.example"
+              placeholder={
+                showDemoAccounts
+                  ? "name@organization.example"
+                  : "Enter your organization email"
+              }
               required
             />
           </label>
@@ -119,14 +127,18 @@ export function LoginScreen({
               minLength={12}
               value={password}
               onChange={(event) => onPasswordChange(event.target.value)}
-              placeholder="Configured local password"
+              placeholder={
+                showDemoAccounts
+                  ? "Configured local password"
+                  : "Enter password (min. 12 characters)"
+              }
               required
             />
           </label>
           <button
             type="submit"
             className="primary-button"
-            disabled={isAuthenticating}
+            disabled={isAuthenticating || !apiConfigured}
           >
             {isAuthenticating
               ? "Signing in…"

@@ -55,6 +55,20 @@ test("the API base URL comes from configuration with a documented fallback", () 
     api.resolveApiBaseUrl({ VITE_API_BASE_URL: " https://api.example.org/v1/ " }),
     "https://api.example.org/v1",
   );
+  // Production builds never fall back to localhost when VITE_API_BASE_URL is absent.
+  assert.equal(api.resolveApiBaseUrl({}, { isProd: true }), "");
+  assert.equal(api.resolveApiBaseUrl({ VITE_API_BASE_URL: "  " }, { isProd: true }), "");
+  assert.equal(
+    api.resolveApiBaseUrl(
+      { VITE_API_BASE_URL: "https://api.resqnet.example/api/v1/" },
+      { isProd: true },
+    ),
+    "https://api.resqnet.example/api/v1",
+  );
+  assert.throws(
+    () => new api.ApiClient({ baseUrl: api.resolveApiBaseUrl({}, { isProd: true }) }),
+    (error) => error instanceof api.ApiError && error.code === "configuration",
+  );
 });
 
 test("query strings skip empty values and keep bounded numbers", () => {
@@ -278,11 +292,39 @@ test("concurrent identical GETs share a single network request", async () => {
   assert.equal(calls, 1);
 });
 
-test("a client without a base URL refuses to construct", () => {
+test("a client without a base URL refuses to construct by default", () => {
   assert.throws(
     () => new api.ApiClient({ baseUrl: "  " }),
     (error) => error instanceof api.ApiError && error.code === "configuration",
   );
+});
+
+test("createConfiguredApiClient allows safe render in unconfigured production and fails requests cleanly", async () => {
+  const unconfigured = api.createConfiguredApiClient({}, { isProd: true });
+  assert.equal(unconfigured.isConfigured, false);
+  assert.equal(unconfigured.baseUrl, "");
+
+  for (const op of [
+    () => unconfigured.get("health"),
+    () => unconfigured.getList("events"),
+    () => unconfigured.post("auth/login", { body: {} }),
+    () => unconfigured.patch("incidents/1", { body: {} }),
+  ]) {
+    await assert.rejects(
+      op,
+      (error) =>
+        error instanceof api.ApiError &&
+        error.code === "configuration" &&
+        /VITE_API_BASE_URL/.test(error.message),
+    );
+  }
+
+  const configured = api.createConfiguredApiClient(
+    { VITE_API_BASE_URL: "https://api.resqnet.example/api/v1/" },
+    { isProd: true },
+  );
+  assert.equal(configured.isConfigured, true);
+  assert.equal(configured.baseUrl, "https://api.resqnet.example/api/v1");
 });
 
 test("helpers expose abort state and a readable message", () => {

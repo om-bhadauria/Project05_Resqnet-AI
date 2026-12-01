@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.logging import JsonLogFormatter, redact_sensitive
 from app.core.models import Base
 from app.main import create_app
+from app.storage.config import StorageConfig, StorageConfigurationError
 from tests.conftest import settings_for
 
 
@@ -59,7 +60,7 @@ def test_production_security_headers(tmp_path: Path):
         # HSTS only on production
         assert "Strict-Transport-Security" not in res.headers
 
-    # Production settings
+    # Production settings (explicitly portable across Linux/Windows CI runners)
     prod_settings = Settings(
         app_name="RESQNET AI Production Test",
         environment="production",
@@ -69,12 +70,46 @@ def test_production_security_headers(tmp_path: Path):
         cors_origins=("https://dashboard.resqnet.example.com",),
         seed_demo_data=False,
         demo_password="unused",
+        storage_enabled=False,
+        storage_root=str(tmp_path / "prod-storage"),
     )
     prod_app = create_app(prod_settings)
     with TestClient(prod_app) as client:
         res = client.get("/health")
         assert res.status_code == 200
         assert res.headers["Strict-Transport-Security"] == "max-age=31536000; includeSubDomains"
+
+
+def test_storage_config_requires_absolute_root_only_when_enabled(tmp_path: Path):
+    disabled = StorageConfig(
+        enabled=False,
+        root=Path("relative/disabled-storage"),
+        quota_bytes=1024,
+        reserve_bytes=256,
+        max_product_bytes=512,
+        work_cap_bytes=512,
+    ).validate()
+    assert disabled.enabled is False
+
+    with pytest.raises(StorageConfigurationError, match="absolute path"):
+        StorageConfig(
+            enabled=True,
+            root=Path("relative/enabled-storage"),
+            quota_bytes=1024,
+            reserve_bytes=256,
+            max_product_bytes=512,
+            work_cap_bytes=512,
+        ).validate()
+
+    enabled = StorageConfig(
+        enabled=True,
+        root=tmp_path.resolve() / "storage",
+        quota_bytes=1024,
+        reserve_bytes=256,
+        max_product_bytes=512,
+        work_cap_bytes=512,
+    ).validate()
+    assert enabled.enabled is True
 
 
 def test_structured_json_logging_and_redaction():

@@ -308,3 +308,25 @@ test("the anonymous operator page renders a sign-in form and a public way back",
   assert.ok(html.includes("No account is created here."));
   assert.ok(html.includes("existing rescue_operator role"));
 });
+
+test("missing VITE_API_BASE_URL in production renders a safe configuration state without crashing or falling back to localhost", () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      ui.OperatorSessionProvider,
+      { env: {}, isProd: true },
+      createElement(
+        ui.AppDataProvider,
+        { env: {}, isProd: true },
+        createElement(ui.OperatorPage, {
+          returnTo: "/sources",
+          onNavigate: () => {},
+        }),
+      ),
+    ),
+  );
+
+  assert.ok(html.includes("Live disaster data is unavailable"));
+  assert.ok(html.includes("VITE_API_BASE_URL"));
+  assert.equal(html.includes("localhost"), false);
+  assert.equal(html.includes("127.0.0.1"), false);
+});

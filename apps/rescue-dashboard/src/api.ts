@@ -1,4 +1,9 @@
-import { readError } from "./rescueState";
+import {
+  MISSING_PRODUCTION_API_MESSAGE,
+  parseLoginData,
+  readError,
+  resolveRescueApiBaseUrl,
+} from "./rescueState";
 import type {
   AlertCreatePayload,
   AlertDeliveriesData,
@@ -18,11 +23,10 @@ import type {
   TimelineEvent,
 } from "./types";
 
-const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "");
-
-export const apiBaseUrl =
-  configuredBaseUrl ||
-  (import.meta.env.DEV ? "http://localhost:8000/api/v1" : "");
+export const apiBaseUrl = resolveRescueApiBaseUrl(
+  import.meta.env,
+  import.meta.env.DEV,
+);
 
 export class ApiError extends Error {
   constructor(
@@ -40,10 +44,7 @@ async function requestJson<T>(
   token?: string,
 ): Promise<T> {
   if (!apiBaseUrl) {
-    throw new ApiError(
-      "This dashboard build is missing its production API endpoint.",
-      0,
-    );
+    throw new ApiError(MISSING_PRODUCTION_API_MESSAGE, 0);
   }
   const headers = new Headers(init?.headers);
   if (token) {
@@ -64,27 +65,30 @@ async function requestJson<T>(
     );
   }
   if (!response.ok) {
-    throw new ApiError(await readError(response), response.status);
+    throw new ApiError(
+      await readError(response, { isProd: import.meta.env.PROD }),
+      response.status,
+    );
   }
   return (await response.json()) as T;
 }
 
 export async function createDemoSession(): Promise<LoginData> {
-  const payload = await requestJson<Envelope<LoginData>>("/auth/demo-session", {
+  const payload = await requestJson<Envelope<unknown>>("/auth/demo-session", {
     method: "POST",
   });
-  return payload.data;
+  return parseLoginData(payload.data);
 }
 
 export async function login(
   email: string,
   password: string,
 ): Promise<LoginData> {
-  const payload = await requestJson<Envelope<LoginData>>("/auth/login", {
+  const payload = await requestJson<Envelope<unknown>>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  return payload.data;
+  return parseLoginData(payload.data);
 }
 
 export async function loadQueue(token: string): Promise<Incident[]> {

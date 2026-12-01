@@ -104,7 +104,7 @@ class StorageConfig:
             raise StorageConfigurationError("Storage enabled flag must be boolean.")
         if not isinstance(self.root, Path):
             raise StorageConfigurationError("Storage root must be a filesystem path.")
-        if not str(self.root).strip() or not self.root.is_absolute():
+        if not str(self.root).strip() or (self.enabled and not self.root.is_absolute()):
             raise StorageConfigurationError("Storage root must be an absolute path.")
         for name, value, minimum in (
             ("quota", self.quota_bytes, 1),

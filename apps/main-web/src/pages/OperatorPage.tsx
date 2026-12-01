@@ -3,10 +3,12 @@ import type { FormEvent } from "react";
 
 import { useAppData } from "../data/AppDataContext";
 import { useOperatorSession } from "../data/OperatorSessionContext";
+import { MISSING_API_CONFIG_MESSAGE } from "../lib/api";
 import { formatShortTimestamp } from "../lib/format";
 import { PAGE_TITLES, isPagePath } from "../lib/nav";
 import { describeOperatorError } from "../lib/operatorSession";
 import { toHref } from "../lib/router";
+import ConnectionPanel from "../components/ConnectionPanel";
 import Icon from "../components/Icon";
 
 function returnLabel(returnTo: string): string {
@@ -136,6 +138,14 @@ export default function OperatorPage({
   return (
     <div className="rq-page rq-page--operator">
       {header}
+      {!data.client.isConfigured ? (
+        <ConnectionPanel
+          mode={data.mode}
+          connection="offline"
+          detail={data.connectionDetail ?? MISSING_API_CONFIG_MESSAGE}
+          onRetry={data.refresh}
+        />
+      ) : null}
 
       <section
         className="rq-panel rq-operator-panel"

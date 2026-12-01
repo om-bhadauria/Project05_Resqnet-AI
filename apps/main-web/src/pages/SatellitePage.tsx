@@ -20,7 +20,7 @@ import {
 } from "react-leaflet";
 import type * as Leaflet from "leaflet";
 
-import { ApiClient, resolveApiBaseUrl } from "../lib/api";
+import { createConfiguredApiClient } from "../lib/api";
 import { useOperatorSession } from "../data/OperatorSessionContext";
 import type { GeoJsonPolygon } from "../lib/types";
 import type { NavItem } from "../lib/nav";
@@ -484,9 +484,7 @@ function GeoJsonLayer({
 
 export default function SatellitePage() {
   const operator = useOperatorSession();
-  const [client] = useState(
-    () => new ApiClient({ baseUrl: resolveApiBaseUrl(import.meta.env) }),
-  );
+  const [client] = useState(() => createConfiguredApiClient(import.meta.env));
 
   // AOI state
   const [aois, setAoIs] = useState<AoiResponse[]>([]);

@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import { ApiClient, resolveApiBaseUrl } from "../lib/api";
+import { ApiClient, createConfiguredApiClient } from "../lib/api";
 import {
   OPERATOR_EXPIRY_SKEW_MS,
   OPERATOR_SESSION_EXPIRED_MESSAGE,
@@ -41,9 +41,21 @@ const OperatorSessionContext = createContext<OperatorSessionValue | null>(null);
  * localStorage, sessionStorage, cookie, or IndexedDB write exists here, so a
  * reload drops the session and no other script can read the token back.
  */
-export function OperatorSessionProvider({ children }: { children: ReactNode }) {
+export function OperatorSessionProvider({
+  children,
+  apiClient,
+  env,
+  isProd,
+}: {
+  children: ReactNode;
+  apiClient?: ApiClient;
+  env?: unknown;
+  isProd?: boolean;
+}) {
   const [client] = useState(
-    () => new ApiClient({ baseUrl: resolveApiBaseUrl(import.meta.env) }),
+    () =>
+      apiClient ??
+      createConfiguredApiClient(env ?? import.meta.env, { isProd }),
   );
   const [session, setSession] = useState<OperatorSession | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
