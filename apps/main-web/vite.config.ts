@@ -7,7 +7,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@resqnet/web-geospatial": path.resolve(__dirname, "../../packages/web-geospatial/src"),
+      react: path.resolve(__dirname, "node_modules/react"),
+      "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
     },
+    dedupe: ["react", "react-dom"],
   },
   build: {
     chunkSizeWarningLimit: 1200,
