@@ -24,6 +24,7 @@ import {
   selectionAfterFeedFailure,
 } from "./incidentState";
 import PointRiskCard from "./PointRiskCard";
+import { resolveApiBaseUrl } from "./lib/api";
 import {
   classifyPointRiskOutcome,
   loadPointRiskAssessment,
@@ -175,9 +176,7 @@ interface WeatherContextData {
   limitations: string[];
 }
 
-const apiBaseUrl =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ??
-  "http://localhost:8000/api/v1";
+const apiBaseUrl = resolveApiBaseUrl(import.meta.env);
 
 const BENGALURU_DEMO_CENTER: [number, number] = [12.975, 77.598];
 const DEFAULT_MAP_ZOOM = 13;

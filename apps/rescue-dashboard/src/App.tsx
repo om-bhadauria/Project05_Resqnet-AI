@@ -63,6 +63,7 @@ import type {
 type DemoState = "checking" | "idle" | "disabled";
 
 const DISABLE_AUTO_LOGIN =
+  import.meta.env.PROD ||
   import.meta.env.VITE_DISABLE_DEMO_AUTOLOGIN === "true";
 const PRODUCTION_BUILD = import.meta.env.PROD;
 

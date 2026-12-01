@@ -1,6 +1,6 @@
 # Render Blueprint for the shared FastAPI backend.
 # Deploy only from a Git repository connected to Render; Render has no local
-# directory upload. The free PostgreSQL plan expires 30 days after creation.
+# directory upload. Persistent PostgreSQL uses the external Supabase project.
 services:
   - type: web
     name: resqnet-api
@@ -9,8 +9,8 @@ services:
     region: oregon
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /api/v1/health
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/live
     autoDeployTrigger: commit
     envVars:
       - key: PYTHON_VERSION
@@ -23,20 +23,13 @@ services:
         value: "false"
       - key: RESQNET_STORAGE_ENABLED
         value: "false"
+      - key: RESQNET_STORAGE_ROOT
+        value: /tmp/resqnet-storage
       - key: RESQNET_WEATHER_PROVIDER
         value: open_meteo
       - key: RESQNET_TOKEN_SECRET
         generateValue: true
       - key: RESQNET_DATABASE_URL
-        fromDatabase:
-          name: resqnet-postgres
-          property: connectionString
+        sync: false
       - key: RESQNET_CORS_ORIGINS
         sync: false
-
-databases:
-  - name: resqnet-postgres
-    databaseName: resqnet
-    user: resqnet
-    plan: free
-    region: oregon
