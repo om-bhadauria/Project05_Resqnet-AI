@@ -23,7 +23,7 @@ from typing import Callable
 import json
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import Database, TransactionCommitError, commit_or_raise
 from app.core.models import DataSourceModel
@@ -183,6 +183,7 @@ class IngestionService:
         duplicates = 0
         rejected = len(batch.rejections)
         rejected_details = list(batch.rejections)
+        storage_error = False
 
         try:
             with self._database.session() as session:
@@ -195,6 +196,13 @@ class IngestionService:
                             adapter.metadata,
                             response.retrieved_at,
                         )
+                    except SQLAlchemyError:
+                        storage_error = True
+                        rejected += 1
+                        rejected_details.append(
+                            _rejection(event, "record could not be persisted")
+                        )
+                        continue
                     except Exception:
                         rejected += 1
                         rejected_details.append(
@@ -210,14 +218,17 @@ class IngestionService:
 
                 accepted = inserted + updated + duplicates
                 usable = batch.received == 0 or accepted > 0
+                failure_category = (
+                    SourceErrorCategory.unknown
+                    if storage_error
+                    else SourceErrorCategory.invalid_response
+                )
                 record_sync_attempt(
                     session,
                     adapter.provider_id,
                     succeeded=usable,
                     attempted_at=started,
-                    error_category=(
-                        None if usable else SourceErrorCategory.invalid_response
-                    ),
+                    error_category=None if usable else failure_category,
                     ingestion_attempted=True,
                     ingestion_succeeded=usable,
                     received_records=batch.received,
@@ -256,6 +267,11 @@ class IngestionService:
         else:
             status = "failed"
 
+        failure_category = (
+            SourceErrorCategory.unknown
+            if storage_error
+            else SourceErrorCategory.invalid_response
+        )
         return ProviderRunSummary(
             provider_id=adapter.provider_id,
             status=status,
@@ -266,7 +282,7 @@ class IngestionService:
             updated=updated,
             duplicates=duplicates,
             error_category=(
-                None if status != "failed" else SourceErrorCategory.invalid_response.value
+                None if status != "failed" else failure_category.value
             ),
             error_detail=(
                 None

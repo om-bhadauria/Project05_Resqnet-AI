@@ -17,8 +17,8 @@ import re
 import xml.etree.ElementTree as ET
 
 from app.ingestion.adapter import ProviderAdapter
-from app.ingestion.errors import ProviderParseError
-from app.ingestion.http import HttpResponse
+from app.ingestion.errors import ProviderFetchError, ProviderParseError
+from app.ingestion.http import HttpResponse, _classify_status
 from app.ingestion.models import (
     NormalizedEvent,
     ProviderBatch,
@@ -151,6 +151,44 @@ def _severity(item: ET.Element) -> tuple[str | None, str | None]:
     return clip_text(alert or severity_text, 120), alert
 
 
+_HTML_DETAIL = "GDACS returned an HTML anti-bot or challenge page instead of RSS XML"
+_HTML_BODY_MARKERS = (
+    b"<head",
+    b"<meta",
+    b"<script",
+    b"<link",
+    b"<style",
+    b"<noscript",
+    b"captcha",
+    b"challenge",
+)
+
+
+def _header_value(headers: dict[str, str], name: str) -> str:
+    target = name.lower()
+    for key, value in headers.items():
+        if key.lower() == target:
+            return value
+    return ""
+
+
+def _looks_like_html_document(content: bytes, headers: dict[str, str]) -> bool:
+    head = content.lstrip()[:512].lower()
+    if not head:
+        return False
+    # Valid feeds mislabelled as text/html still begin with an XML/RSS header.
+    if head.startswith((b"<?xml", b"<rss", b"<feed")):
+        return False
+    if head.startswith(b"<!doctype"):
+        return True
+    media_type = _header_value(headers, "content-type").split(";", 1)[0].strip().lower()
+    if media_type in {"text/html", "application/xhtml+xml"}:
+        return True
+    if head.startswith(b"<html") and any(marker in head for marker in _HTML_BODY_MARKERS):
+        return True
+    return False
+
+
 class GdacsAdapter(ProviderAdapter):
     provider_id = "gdacs"
     feed_url = FEED_URL
@@ -185,7 +223,17 @@ class GdacsAdapter(ProviderAdapter):
             self.feed_url = feed_url
 
     def parse(self, response: HttpResponse) -> ProviderBatch:
+        if not (200 <= response.status_code < 300):
+            raise ProviderFetchError(
+                _classify_status(response.status_code),
+                f"provider returned HTTP {response.status_code}",
+            )
         content = response.content.lstrip(b"\xef\xbb\xbf")
+        if _looks_like_html_document(content, response.headers):
+            raise ProviderParseError(
+                SourceErrorCategory.unavailable,
+                _HTML_DETAIL,
+            )
         try:
             root = ET.fromstring(content)
         except ET.ParseError as exc:

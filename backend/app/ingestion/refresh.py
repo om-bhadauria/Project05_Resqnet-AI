@@ -23,23 +23,26 @@ deterministically without threads or network access.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
 import math
+import threading
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.database import Database, TransactionCommitError
+from app.core.database import Database, TransactionCommitError, commit_or_raise
 from app.core.models import AuditEventModel, RefreshJobModel
 from app.core.timeutil import ensure_utc, utc_timestamp
 from app.ingestion.leasing import (
+    GUARD_NOT_ALIVE,
     GUARD_NOT_LEADER,
     JobFence,
     JobKind,
@@ -47,6 +50,7 @@ from app.ingestion.leasing import (
     LeaseClock,
     LeaseStore,
     WriteAuthority,
+    _affected_rows,
     instance_lease_name,
 )
 from app.ingestion.service import IngestionService, ProviderRunSummary
@@ -629,6 +633,45 @@ class RefreshJobStore:
         assert result is not None
         return result
 
+    def beat_liveness(self, execution: RefreshExecution) -> bool:
+        """Renew the active manual worker's lease and job heartbeat safely."""
+
+        if execution.fence.kind is not JobKind.MANUAL:
+            return False
+        if (
+            execution.authority.instance_id != execution.fence.owner_id
+            or execution.authority.liveness_epoch != execution.fence.owner_epoch
+        ):
+            return False
+        with self._database.session() as session:
+            renewed = self.leases.renew_in(
+                session,
+                instance_lease_name(execution.fence.owner_id),
+                execution.fence.owner_id,
+                version=execution.fence.owner_epoch,
+                ttl_seconds=self.liveness_ttl_seconds,
+            )
+            if renewed is None:
+                session.rollback()
+                return False
+            now = self.leases.now_in(session)
+            result = session.execute(
+                update(RefreshJobModel)
+                .where(
+                    RefreshJobModel.id == execution.job_id,
+                    *execution.fence.job_predicates(),
+                    RefreshJobModel.active_key == ACTIVE_KEY,
+                    RefreshJobModel.status == "running",
+                )
+                .values(heartbeat_at=now, updated_at=RefreshJobModel.updated_at)
+                .execution_options(synchronize_session=False)
+            )
+            if _affected_rows(result) != 1:
+                session.rollback()
+                return False
+            commit_or_raise(session)
+            return True
+
     def _update(
         self,
         execution: RefreshExecution,
@@ -679,6 +722,53 @@ def _safe_detail(value: str | None) -> str | None:
     return cleaned[:200] or None
 
 
+def _default_heartbeat_interval(liveness_ttl_seconds: int) -> float:
+    return min(30.0, liveness_ttl_seconds / 3.0)
+
+
+@contextmanager
+def _worker_heartbeat(
+    store: RefreshJobStore,
+    execution: RefreshExecution,
+    *,
+    interval_seconds: float,
+) -> Iterator[threading.Event]:
+    stop_event = threading.Event()
+    fence_lost = threading.Event()
+
+    def run() -> None:
+        while not stop_event.wait(interval_seconds):
+            try:
+                alive = store.beat_liveness(execution)
+            except Exception as exc:
+                logger.warning(
+                    "Refresh job heartbeat failed (job=%s, error=%s)",
+                    execution.job_id,
+                    type(exc).__name__,
+                )
+                fence_lost.set()
+                return
+            if not alive:
+                logger.warning(
+                    "Refresh job heartbeat lost ownership (job=%s)",
+                    execution.job_id,
+                )
+                fence_lost.set()
+                return
+
+    thread = threading.Thread(
+        target=run,
+        name=f"resqnet-heartbeat-{execution.job_id[:8]}",
+        daemon=True,
+    )
+    thread.start()
+    try:
+        yield fence_lost
+    finally:
+        stop_event.set()
+        thread.join(timeout=max(2.0, min(5.0, interval_seconds * 5.0)))
+
+
 class RefreshService:
     """Create and execute manual refresh jobs through IngestionService."""
 
@@ -693,16 +783,27 @@ class RefreshService:
         executor: ExecutorLike | None = None,
         lease_clock: LeaseClock | None = None,
         liveness_ttl_seconds: int = 90,
+        heartbeat_interval_seconds: float | None = None,
     ) -> None:
         if not provider_ids:
             raise ValueError("at least one provider must be registered")
         if cooldown_seconds < 0:
             raise ValueError("cooldown_seconds must not be negative")
+        interval = (
+            _default_heartbeat_interval(liveness_ttl_seconds)
+            if heartbeat_interval_seconds is None
+            else float(heartbeat_interval_seconds)
+        )
+        if interval <= 0 or interval >= liveness_ttl_seconds:
+            raise ValueError(
+                "heartbeat_interval_seconds must be positive and shorter than liveness_ttl_seconds"
+            )
         self._database = database
         self._ingestion_factory = ingestion_factory
         self._provider_ids = tuple(dict.fromkeys(provider_ids))
         self._cooldown_seconds = cooldown_seconds
         self._lease_clock = lease_clock
+        self._heartbeat_interval_seconds = interval
         self._store = RefreshJobStore(
             database, now_factory=now_factory, lease_clock=lease_clock,
             liveness_ttl_seconds=liveness_ttl_seconds,
@@ -734,7 +835,13 @@ class RefreshService:
         actor: RefreshActor | None = None,
     ) -> dict[str, Any]:
         requested = self._validate(provider_ids)
-        job, execution = self._store.create(requested, actor=actor)
+        try:
+            job, execution = self._store.create(requested, actor=actor)
+        except RefreshConflictError:
+            if self.recover_interrupted() > 0:
+                job, execution = self._store.create(requested, actor=actor)
+            else:
+                raise
         job_id = execution.job_id
         try:
             self._executor.submit(self._execute, execution, requested)
@@ -768,6 +875,8 @@ class RefreshService:
 
     def status(self) -> dict[str, Any]:
         active = self._store.active()
+        if active is not None and self.recover_interrupted() > 0:
+            active = self._store.active()
         latest = self._store.latest()
         now = self._store.now()
         cooldown_source = latest
@@ -860,28 +969,55 @@ class RefreshService:
                 )
                 return
 
-            for provider_id in provider_ids:
-                self._store.mark_provider_running(execution, provider_id)
-                try:
-                    summary = service.run(provider_id)
-                except Exception as exc:
-                    logger.warning(
-                        "Refresh provider run failed (job=%s, provider=%s, error=%s)",
-                        job_id,
-                        provider_id,
-                        type(exc).__name__,
-                    )
-                    self._store.record_provider_failure(
-                        execution, provider_id, "unexpected refresh worker error",
-                    )
-                else:
-                    self._store.record_provider_result(execution, summary)
+            with _worker_heartbeat(
+                self._store,
+                execution,
+                interval_seconds=self._heartbeat_interval_seconds,
+            ) as fence_lost:
+                for provider_id in provider_ids:
+                    if fence_lost.is_set():
+                        raise RefreshFenceLostError(None, GUARD_NOT_ALIVE)
+                    self._store.mark_provider_running(execution, provider_id)
+                    try:
+                        summary = service.run(provider_id)
+                    except Exception as exc:
+                        logger.warning(
+                            "Refresh provider run failed (job=%s, provider=%s, error=%s)",
+                            job_id,
+                            provider_id,
+                            type(exc).__name__,
+                        )
+                        if fence_lost.is_set():
+                            raise RefreshFenceLostError(None, GUARD_NOT_ALIVE)
+                        self._store.record_provider_failure(
+                            execution, provider_id, "unexpected refresh worker error",
+                        )
+                    else:
+                        if fence_lost.is_set():
+                            raise RefreshFenceLostError(None, GUARD_NOT_ALIVE)
+                        self._store.record_provider_result(execution, summary)
 
-            self._store.finish(execution, cooldown_seconds=self._cooldown_seconds)
+                if fence_lost.is_set():
+                    raise RefreshFenceLostError(None, GUARD_NOT_ALIVE)
+                self._store.finish(execution, cooldown_seconds=self._cooldown_seconds)
         except RefreshFenceLostError as exc:
             self._handle_fence_loss(execution, exc)
         except RefreshStorageUnavailableError:
             logger.warning("Refresh job write unavailable; worker stopped (job=%s)", job_id)
+        except Exception as exc:
+            logger.warning(
+                "Refresh job worker crashed (job=%s, error=%s)",
+                job_id,
+                type(exc).__name__,
+            )
+            try:
+                self._store.fail_unstarted(
+                    execution,
+                    "unexpected refresh worker error",
+                    expected_status="running",
+                )
+            except (RefreshFenceLostError, RefreshStorageUnavailableError):
+                pass
 
     def _handle_fence_loss(
         self,

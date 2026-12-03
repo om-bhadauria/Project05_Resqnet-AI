@@ -15,7 +15,7 @@ import pytest
 
 from app.core.database import Database
 from app.core.models import Base
-from app.ingestion.errors import ProviderParseError
+from app.ingestion.errors import ProviderFetchError, ProviderParseError
 from app.ingestion.http import HttpResponse
 from app.ingestion.providers.gdacs import (
     GdacsAdapter,
@@ -278,3 +278,72 @@ def test_refresh_job_does_not_persist_body_content(database: Database) -> None:
     assert BODY_MARKER not in detail
     for fragment in ("<", ">", "&", "/", "?", "=", "http"):
         assert fragment not in detail
+
+
+def test_html_anti_bot_with_html_content_type_fails_as_unavailable_without_leaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("ElementTree.fromstring must not parse HTML interstitials")
+
+    monkeypatch.setattr(ET, "fromstring", fail_if_called)
+    html_page = (
+        f"<!DOCTYPE html>\r\n<html><head><script>var tok='{BODY_MARKER}';</script></head>"
+        "<body>Checking your browser...</body></html>"
+    )
+    response = HttpResponse(
+        url=GDACS_URL,
+        status_code=200,
+        content=html_page.encode("utf-8"),
+        headers={"content-type": "text/html"},
+        retrieved_at=NOW,
+    )
+
+    with pytest.raises(ProviderParseError) as raised:
+        _adapter().parse(response)
+
+    assert raised.value.category is SourceErrorCategory.unavailable
+    assert "HTML" in raised.value.detail
+    assert BODY_MARKER not in raised.value.detail
+    assert "<script>" not in raised.value.detail
+
+
+def test_html_challenge_with_misleading_xml_content_type_fails_before_xml_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("ElementTree.fromstring must not parse HTML documents")
+
+    monkeypatch.setattr(ET, "fromstring", fail_if_called)
+    for body in (
+        f"<!doctype html><html><body>{BODY_MARKER}</body></html>",
+        f"<html><head><meta http-equiv='CacheControl'/><script>{BODY_MARKER}</script></head></html>",
+    ):
+        with pytest.raises(ProviderParseError) as raised:
+            _adapter().parse(http_response(body, url=GDACS_URL))
+
+        assert raised.value.category is SourceErrorCategory.unavailable
+        assert BODY_MARKER not in raised.value.detail
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_category"),
+    [
+        (403, SourceErrorCategory.unauthorized),
+        (429, SourceErrorCategory.rate_limited),
+        (503, SourceErrorCategory.unavailable),
+    ],
+)
+def test_non_2xx_response_passed_to_gdacs_parse_raises_fetch_error(
+    status_code: int, expected_category: SourceErrorCategory
+) -> None:
+    response = HttpResponse(
+        url=GDACS_URL,
+        status_code=status_code,
+        content=b"<!DOCTYPE html><html><body>blocked</body></html>",
+        headers={"content-type": "text/html"},
+        retrieved_at=NOW,
+    )
+    with pytest.raises(ProviderFetchError) as raised:
+        _adapter().parse(response)
+    assert raised.value.category is expected_category

@@ -74,21 +74,23 @@ def find_duplicate_candidates(
         return []
 
     occurrence = ensure_utc(occurrence_at)
-    rows = session.scalars(
-        select(DisasterEventModel)
-        .join(
-            EventSourceRecordModel,
-            EventSourceRecordModel.event_id == DisasterEventModel.id,
-        )
+    other_source = (
+        select(EventSourceRecordModel.id)
         .where(
+            EventSourceRecordModel.event_id == DisasterEventModel.id,
+            EventSourceRecordModel.source_id != source_id,
+        )
+        .exists()
+    )
+    rows = session.scalars(
+        select(DisasterEventModel).where(
             DisasterEventModel.hazard_category == hazard_category,
             DisasterEventModel.occurrence_at.is_not(None),
             DisasterEventModel.latitude.is_not(None),
             DisasterEventModel.longitude.is_not(None),
             DisasterEventModel.duplicate_status != "confirmed",
-            EventSourceRecordModel.source_id != source_id,
+            other_source,
         )
-        .distinct()
     ).all()
 
     candidates: list[DuplicateCandidate] = []
