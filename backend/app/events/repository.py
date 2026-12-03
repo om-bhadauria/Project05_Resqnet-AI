@@ -98,6 +98,16 @@ def create_event(
         return _event_response(event, _records_for_events(session, [event.id]), moment)
 
     moment = now or datetime.now(timezone.utc)
+    return _create_event_with_source(session, payload, source=source, moment=moment)
+
+
+def _create_event_with_source(
+    session: Session,
+    payload: EventCreate,
+    *,
+    source: DataSourceModel,
+    moment: datetime,
+) -> DisasterEventResponse:
     candidates = find_duplicate_candidates(
         session,
         hazard_category=payload.hazard,
@@ -132,26 +142,25 @@ def create_event(
     session.add(event)
     session.flush()
 
-    session.add(
-        EventSourceRecordModel(
-            event_id=event.id,
-            source_id=payload.source.source_id,
-            external_event_id=payload.source.external_event_id,
-            source_url=payload.source.source_url,
-            source_severity=payload.source.source_severity,
-            source_status=payload.source.source_status,
-            retrieved_at=payload.source.retrieved_at,
-            source_updated_at=payload.source.source_updated_at,
-            ingested_at=moment,
-            attribution=payload.source.attribution or source.attribution,
-            raw_reference=payload.source.raw_reference,
-            raw_payload_hash=payload.source.raw_payload_hash,
-            source_attributes=payload.source.attributes,
-            is_primary=True,
-        )
+    source_record = EventSourceRecordModel(
+        event_id=event.id,
+        source_id=payload.source.source_id,
+        external_event_id=payload.source.external_event_id,
+        source_url=payload.source.source_url,
+        source_severity=payload.source.source_severity,
+        source_status=payload.source.source_status,
+        retrieved_at=payload.source.retrieved_at,
+        source_updated_at=payload.source.source_updated_at,
+        ingested_at=moment,
+        attribution=payload.source.attribution or source.attribution,
+        raw_reference=payload.source.raw_reference,
+        raw_payload_hash=payload.source.raw_payload_hash,
+        source_attributes=payload.source.attributes,
+        is_primary=True,
     )
+    session.add(source_record)
     session.flush()
-    return _event_response(event, _records_for_events(session, [event.id]), moment)
+    return _event_response(event, {event.id: [(source_record, source)]}, moment)
 
 
 def upsert_event(
@@ -195,7 +204,9 @@ def upsert_event(
         )
     )
     if existing is None:
-        created = create_event(session, payload, now=moment)
+        created = _create_event_with_source(
+            session, payload, source=source, moment=moment
+        )
         return EventUpsertResult(event=created, created=True)
 
     event = session.get(DisasterEventModel, existing.event_id)

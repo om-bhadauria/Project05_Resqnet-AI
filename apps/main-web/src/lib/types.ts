@@ -144,7 +144,8 @@ export type RefreshJobStatus =
   | "succeeded"
   | "partial"
   | "failed"
-  | "interrupted";
+  | "interrupted"
+  | "cancelled";
 
 export type RefreshProviderStatus =
   | "pending"

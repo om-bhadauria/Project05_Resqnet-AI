@@ -671,3 +671,76 @@ def test_empty_provider_registry_cannot_report_successful_refresh(
         assert finished["error_detail"] == "no registered providers were executed"
     finally:
         db.engine.dispose()
+
+
+def test_deterministic_job_ordering_and_terminal_history_allows_new_refresh(
+    tmp_path: Path,
+) -> None:
+    from app.core.models import RefreshJobModel
+
+    db = Database("sqlite:///" + (tmp_path / "ordering.db").as_posix())
+    Base.metadata.create_all(db.engine)
+    clock = Clock()
+    executor = RecordingExecutor()
+    service = RefreshService(
+        db,
+        ingestion_factory=lambda: IngestionService(
+            db,
+            http_client=FakeHttpClient({GDACS_URL: http_response(gdacs_rss([]), url=GDACS_URL)}),
+            adapters=[GdacsAdapter(feed_url=GDACS_URL)],
+            now_factory=clock,
+        ),
+        provider_ids=("gdacs",),
+        cooldown_seconds=0,
+        now_factory=clock,
+        lease_clock=clock,
+        executor=executor,
+    )
+    try:
+        # Insert two terminal jobs sharing identical requested_at and created_at timestamps.
+        with db.transaction() as session:
+            session.add_all(
+                [
+                    RefreshJobModel(
+                        id="00000000-0000-0000-0000-000000000001",
+                        status="interrupted",
+                        trigger="manual",
+                        requested_providers=["gdacs"],
+                        providers=[],
+                        totals={"providers_total": 1, "providers_completed": 1, "providers_succeeded": 0, "providers_failed": 1, "received": 0, "accepted": 0, "rejected": 0, "inserted": 0, "updated": 0, "duplicates": 0},
+                        active_key=None,
+                        requested_at=NOW,
+                        created_at=NOW,
+                        updated_at=NOW,
+                    ),
+                    RefreshJobModel(
+                        id="00000000-0000-0000-0000-00000000000a",
+                        status="failed",
+                        trigger="manual",
+                        requested_providers=["gdacs"],
+                        providers=[],
+                        totals={"providers_total": 1, "providers_completed": 1, "providers_succeeded": 0, "providers_failed": 1, "received": 0, "accepted": 0, "rejected": 0, "inserted": 0, "updated": 0, "duplicates": 0},
+                        active_key=None,
+                        requested_at=NOW,
+                        created_at=NOW,
+                        updated_at=NOW,
+                    ),
+                ]
+            )
+
+        status = service.status()
+        assert status["active_job"] is None
+        assert status["latest_job"]["id"] == "00000000-0000-0000-0000-00000000000a"
+        items, total = service.list()
+        assert total == 2
+        assert [item["id"] for item in items] == [
+            "00000000-0000-0000-0000-00000000000a",
+            "00000000-0000-0000-0000-000000000001",
+        ]
+
+        # Historical terminal jobs must not block starting a fresh refresh job.
+        queued = service.start(["gdacs"])
+        executor.run_next()
+        assert service.get(queued["id"])["status"] == "succeeded"
+    finally:
+        db.engine.dispose()

@@ -4,6 +4,7 @@ import { useAppData } from "../data/AppDataContext";
 import { useOperatorSession } from "../data/OperatorSessionContext";
 import { formatRelativeTime, lastIngestionTimestamp } from "../lib/format";
 import { operatorEntryPath } from "../lib/operatorSession";
+import { isRefreshJobActive } from "../lib/refresh";
 import type { RefreshProviderProgress } from "../lib/types";
 import { summarizeSources } from "../lib/viewModel";
 import ConnectionPanel from "../components/ConnectionPanel";
@@ -36,11 +37,16 @@ export default function SourcesPage() {
     [data.refreshStatus],
   );
 
-  const refreshDisabledReason = data.refreshJobActive
-    ? "A live refresh is already running."
-    : data.refreshCooldownSeconds > 0
-      ? `Refresh available in ${data.refreshCooldownSeconds}s.`
-      : null;
+  const refreshDisabledReason =
+    data.refreshJobActive || isRefreshJobActive(data.refreshJob)
+      ? "A live refresh is already running."
+      : data.refreshCooldownSeconds > 0
+        ? `Refresh available in ${data.refreshCooldownSeconds}s.`
+        : data.refreshStatus === null
+          ? "Refresh status is unavailable on this server."
+          : data.refreshStatus.allowed_providers.length === 0
+            ? "No ingestion providers are registered on this server."
+            : null;
 
   return (
     <div className="rq-page rq-page--sources">
@@ -72,6 +78,8 @@ export default function SourcesPage() {
         job={data.refreshJob}
         status={data.refreshStatus}
         active={data.refreshJobActive}
+        isHistorical={data.refreshJobIsHistorical}
+        history={data.refreshHistory}
         error={data.refreshError}
         cooldownSeconds={data.refreshCooldownSeconds}
         onRefreshAll={() => data.startRefresh()}

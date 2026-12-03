@@ -74,6 +74,8 @@ def find_duplicate_candidates(
         return []
 
     occurrence = ensure_utc(occurrence_at)
+    window_start = occurrence - max_time_delta
+    window_end = occurrence + max_time_delta
     other_source = (
         select(EventSourceRecordModel.id)
         .where(
@@ -86,6 +88,8 @@ def find_duplicate_candidates(
         select(DisasterEventModel).where(
             DisasterEventModel.hazard_category == hazard_category,
             DisasterEventModel.occurrence_at.is_not(None),
+            DisasterEventModel.occurrence_at >= window_start,
+            DisasterEventModel.occurrence_at <= window_end,
             DisasterEventModel.latitude.is_not(None),
             DisasterEventModel.longitude.is_not(None),
             DisasterEventModel.duplicate_status != "confirmed",

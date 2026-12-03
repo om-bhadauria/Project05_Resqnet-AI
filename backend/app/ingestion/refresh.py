@@ -433,7 +433,11 @@ class RefreshJobStore:
             with self._database.session() as session:
                 row = session.scalars(
                     select(RefreshJobModel)
-                    .order_by(RefreshJobModel.requested_at.desc())
+                    .order_by(
+                        RefreshJobModel.requested_at.desc(),
+                        RefreshJobModel.created_at.desc(),
+                        RefreshJobModel.id.desc(),
+                    )
                     .limit(1)
                 ).first()
                 return _job_dict(row) if row is not None else None
@@ -465,7 +469,11 @@ class RefreshJobStore:
                 )
                 rows = session.scalars(
                     select(RefreshJobModel)
-                    .order_by(RefreshJobModel.requested_at.desc())
+                    .order_by(
+                        RefreshJobModel.requested_at.desc(),
+                        RefreshJobModel.created_at.desc(),
+                        RefreshJobModel.id.desc(),
+                    )
                     .limit(limit)
                     .offset(offset)
                 ).all()

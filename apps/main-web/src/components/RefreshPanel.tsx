@@ -4,8 +4,10 @@ import {
   SHOWCASE_REFRESH_MESSAGE,
   formatRefreshDuration,
   isRefreshJobActive,
+  isTerminalRefreshStatus,
   providerDisplayName,
   refreshCounts,
+  refreshHint,
   refreshProviderLabel,
   refreshStatusLabel,
 } from "../lib/refresh";
@@ -24,6 +26,7 @@ const STATUS_TONES: Record<RefreshJobStatus, string> = {
   partial: "warn",
   failed: "bad",
   interrupted: "warn",
+  cancelled: "warn",
 };
 
 const PROVIDER_TONES: Record<string, string> = {
@@ -52,6 +55,8 @@ export interface RefreshPanelProps {
   job: RefreshJob | null;
   status: RefreshStatusData | null;
   active: boolean;
+  isHistorical?: boolean;
+  history?: RefreshJob[];
   error: string | null;
   cooldownSeconds: number;
   now?: number;
@@ -67,6 +72,8 @@ export default function RefreshPanel({
   job,
   status,
   active,
+  isHistorical = false,
+  history = [],
   error,
   cooldownSeconds,
   now = Date.now(),
@@ -140,6 +147,9 @@ export default function RefreshPanel({
   }
 
   const jobActive = active || isRefreshJobActive(job);
+  const showingHistorical =
+    isHistorical && job !== null && isTerminalRefreshStatus(job.status) && !jobActive;
+  const previousHistory = history.filter((item) => item.id !== job?.id);
   const cooldown = cooldownSeconds > 0;
   const noProviders = status !== null && status.allowed_providers.length === 0;
   const disabledReason = jobActive
@@ -214,6 +224,11 @@ export default function RefreshPanel({
             >
               {refreshStatusLabel(job)}
             </span>
+            {showingHistorical ? (
+              <span className="rq-badge rq-badge--neutral">
+                Last recorded server refresh (historical)
+              </span>
+            ) : null}
             <span className="rq-refresh-requested">
               Requested {formatTimestamp(job.requested_at)}
             </span>
@@ -354,6 +369,21 @@ export default function RefreshPanel({
           ) : null}
         </>
       )}
+
+      {previousHistory.length > 0 ? (
+        <div className="rq-refresh-history" aria-label="Previous refresh history">
+          <h3>Previous refresh history</h3>
+          <ul>
+            {previousHistory.map((item) => (
+              <li key={item.id}>
+                <span>{refreshStatusLabel(item)}</span>
+                <span>Requested {formatTimestamp(item.requested_at)}</span>
+                <span>{refreshHint(item)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <p className="rq-panel-footnote">
         Refresh runs the registered GDACS, NASA EONET, and USGS adapters on the

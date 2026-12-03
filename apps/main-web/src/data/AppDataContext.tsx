@@ -17,7 +17,12 @@ import {
   errorMessage,
   isAbortError,
 } from "../lib/api";
-import { RefreshController } from "../lib/refresh";
+import {
+  RefreshController,
+  mergeRefreshHistory,
+  reconcileRefreshStatus,
+  type RefreshUiState,
+} from "../lib/refresh";
 import {
   OPERATOR_SESSION_EXPIRED_MESSAGE,
   OPERATOR_SIGN_IN_REQUIRED_MESSAGE,
@@ -65,9 +70,12 @@ export interface AppDataValue {
   refresh: () => void;
   /** Server-reported manual refresh state; null when the endpoint is unavailable. */
   refreshStatus: RefreshStatusData | null;
-  /** Job the user started or an active job adopted from the server. */
+  /** Job the user started or an active/latest job reported by the server. */
   refreshJob: RefreshJob | null;
   refreshJobActive: boolean;
+  /** True when `refreshJob` comes from historical server records, not a live run. */
+  refreshJobIsHistorical: boolean;
+  refreshHistory: RefreshJob[];
   refreshError: string | null;
   refreshCooldownSeconds: number;
   /** Start one manual ingestion job, for every provider or the given subset. */
@@ -170,36 +178,57 @@ export function AppDataProvider({
   );
   const [refreshJob, setRefreshJob] = useState<RefreshJob | null>(null);
   const [refreshJobActive, setRefreshJobActive] = useState(false);
+  const [refreshJobIsHistorical, setRefreshJobIsHistorical] = useState(false);
+  const [refreshHistory, setRefreshHistory] = useState<RefreshJob[]>([]);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshCooldownSeconds, setRefreshCooldownSeconds] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
   const refreshControllerRef = useRef<RefreshController | null>(null);
+  const statusSyncSeqRef = useRef(0);
+  const timedOutJobIdRef = useRef<string | null>(null);
+  const refreshUiStateRef = useRef<RefreshUiState>({
+    job: null,
+    active: false,
+    isHistorical: false,
+    history: [],
+    sessionJobId: null,
+  });
+  refreshUiStateRef.current = {
+    job: refreshJob,
+    active: refreshJobActive,
+    isHistorical: refreshJobIsHistorical,
+    history: refreshHistory,
+    sessionJobId: refreshUiStateRef.current.sessionJobId,
+  };
 
-  const applyRefreshStatus = useCallback((status: RefreshStatusData | null) => {
-    if (!status) {
-      setRefreshStatus(null);
-      return;
-    }
-    setRefreshStatus(status);
-    const refreshController = refreshControllerRef.current;
-    if (
-      status.active_job &&
-      refreshController &&
-      !refreshController.isActive()
-    ) {
-      // Another tab or a previous page load started this job. Follow it
-      // instead of creating a second one. The controller refuses to poll
-      // without an operator token.
-      void refreshController.track(status.active_job);
-    } else if (!status.active_job && status.latest_job) {
-      setRefreshJob(status.latest_job);
-    }
-    if (!refreshController?.isActive()) {
-      setRefreshCooldownSeconds(
-        status.cooldown_active ? status.cooldown_retry_after_seconds : 0,
-      );
-    }
-  }, []);
+  const applyRefreshStatus = useCallback(
+    (
+      status: RefreshStatusData | null,
+      options: { historyJobs?: RefreshJob[]; failed?: boolean } = {},
+    ) => {
+      if (!status && !options.failed) {
+        setRefreshStatus(null);
+      } else if (status) {
+        setRefreshStatus(status);
+      }
+      const refreshController = refreshControllerRef.current;
+      const next = reconcileRefreshStatus(refreshUiStateRef.current, status, {
+        controllerActive: Boolean(refreshController?.isActive()),
+        timedOutJobId: timedOutJobIdRef.current,
+        historyJobs: options.historyJobs,
+        failed: options.failed,
+      });
+      setRefreshJob(next.job);
+      setRefreshJobActive(next.active);
+      setRefreshJobIsHistorical(next.isHistorical);
+      setRefreshHistory(next.history);
+      setRefreshCooldownSeconds(next.cooldownSeconds);
+      if (next.jobToTrack && refreshController) {
+        void refreshController.track(next.jobToTrack);
+      }
+    },
+    [],
+  );
 
   /**
    * Refresh state is operator-scoped. Anonymous visitors never call the
@@ -207,8 +236,11 @@ export function AppDataProvider({
    */
   const syncRefreshStatus = useCallback(
     async (signal?: AbortSignal) => {
+      const seq = (statusSyncSeqRef.current += 1);
       if (showcaseRequested) {
         setRefreshStatus(null);
+        setRefreshJobIsHistorical(false);
+        setRefreshHistory([]);
         return;
       }
       const token = getOperatorToken();
@@ -216,7 +248,11 @@ export function AppDataProvider({
         setRefreshStatus(null);
         setRefreshJob(null);
         setRefreshJobActive(false);
+        setRefreshJobIsHistorical(false);
+        setRefreshHistory([]);
         setRefreshCooldownSeconds(0);
+        refreshUiStateRef.current.sessionJobId = null;
+        timedOutJobIdRef.current = null;
         return;
       }
       try {
@@ -224,18 +260,35 @@ export function AppDataProvider({
           "ingestion/refresh/status",
           { signal, token },
         );
-        if (signal?.aborted) {
+        if (signal?.aborted || seq !== statusSyncSeqRef.current) {
           return;
         }
-        applyRefreshStatus(envelope.data);
+        let historyJobs: RefreshJob[] = [];
+        try {
+          const historyEnvelope = await client.getList<RefreshJob>(
+            "ingestion/refresh",
+            { query: { limit: 6 }, signal, token },
+          );
+          historyJobs = historyEnvelope.data;
+        } catch (historyError) {
+          if (isAbortError(historyError)) {
+            return;
+          }
+        }
+        if (signal?.aborted || seq !== statusSyncSeqRef.current) {
+          return;
+        }
+        applyRefreshStatus(envelope.data, { historyJobs });
       } catch (error) {
-        if (isAbortError(error)) {
+        if (isAbortError(error) || seq !== statusSyncSeqRef.current) {
           return;
         }
         setRefreshStatus(null);
         if (error instanceof ApiError && error.status === 401) {
           expireOperator(OPERATOR_SESSION_EXPIRED_MESSAGE);
+          return;
         }
+        applyRefreshStatus(null, { failed: true });
       }
     },
     [
@@ -395,10 +448,20 @@ export function AppDataProvider({
         mode: showcaseRequested ? "showcase" : "live",
         getToken: getOperatorToken,
         onUnauthorized: () => expireOperator(OPERATOR_SESSION_EXPIRED_MESSAGE),
-        onJob: setRefreshJob,
+        onJob: (job) => {
+          setRefreshJob(job);
+          if (job) {
+            refreshUiStateRef.current.sessionJobId = job.id;
+            setRefreshJobIsHistorical(false);
+            setRefreshHistory((prev) => mergeRefreshHistory(prev, [job]));
+          }
+        },
         onActiveChange: setRefreshJobActive,
         onError: setRefreshError,
         onCooldown: setRefreshCooldownSeconds,
+        onTimeout: (job) => {
+          timedOutJobIdRef.current = job.id;
+        },
         onComplete: () => refreshRef.current(),
       }),
   );
@@ -413,6 +476,7 @@ export function AppDataProvider({
         setRefreshError(OPERATOR_SIGN_IN_REQUIRED_MESSAGE);
         return;
       }
+      timedOutJobIdRef.current = null;
       void refreshController.start(providers);
     },
     [getOperatorToken, refreshController],
@@ -427,8 +491,12 @@ export function AppDataProvider({
       setRefreshStatus(null);
       setRefreshJob(null);
       setRefreshJobActive(false);
+      setRefreshJobIsHistorical(false);
+      setRefreshHistory([]);
       setRefreshCooldownSeconds(0);
       setRefreshError(null);
+      refreshUiStateRef.current.sessionJobId = null;
+      timedOutJobIdRef.current = null;
     }
     wasOperatorSignedIn.current = operatorSignedIn;
   }, [operatorSignedIn]);
@@ -482,6 +550,8 @@ export function AppDataProvider({
       refreshStatus,
       refreshJob,
       refreshJobActive,
+      refreshJobIsHistorical,
+      refreshHistory,
       refreshError,
       refreshCooldownSeconds,
       startRefresh,
@@ -511,6 +581,8 @@ export function AppDataProvider({
       refreshStatus,
       refreshJob,
       refreshJobActive,
+      refreshJobIsHistorical,
+      refreshHistory,
       refreshError,
       refreshCooldownSeconds,
       startRefresh,

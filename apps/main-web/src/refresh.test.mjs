@@ -822,3 +822,172 @@ test("refresh panel disables triggers when no providers are registered", () => {
   assert.match(html, /disabled=""/);
   assert.match(html, /title="No ingestion providers are registered on this server\."/);
 });
+
+test("historical interrupted job never keeps panel or header in refreshing state", () => {
+  const interrupted = makeJob({
+    id: "078183d4-7fe2-46de-95b4-3885a7f72144",
+    status: "interrupted",
+    requested_at: "2026-12-03T06:34:26Z",
+    finished_at: "2026-12-03T08:21:54Z",
+    error_category: "unknown",
+    error_detail: "refresh job was interrupted by a server restart",
+  });
+
+  const reconciled = refresh.reconcileRefreshStatus(
+    {
+      job: null,
+      active: false,
+      isHistorical: false,
+      history: [],
+      sessionJobId: null,
+    },
+    statusData({ active_job: null, latest_job: interrupted }),
+    { controllerActive: false },
+  );
+
+  assert.equal(reconciled.active, false);
+  assert.equal(reconciled.isHistorical, true);
+  assert.equal(reconciled.jobToTrack, null);
+  assert.equal(reconciled.job?.id, interrupted.id);
+  assert.equal(reconciled.history.length, 1);
+
+  const panelHtml = renderPanel({
+    job: reconciled.job,
+    active: reconciled.active,
+    isHistorical: reconciled.isHistorical,
+    status: statusData({ active_job: null, latest_job: interrupted }),
+  });
+  assert.ok(panelHtml.includes("Refresh interrupted by a server restart"));
+  assert.ok(panelHtml.includes("Last recorded server refresh (historical)"));
+  assert.ok(panelHtml.includes("Refresh all providers"));
+  assert.equal(panelHtml.includes(">Refreshing<"), false);
+  assert.equal(panelHtml.includes('disabled=""'), false);
+
+  const shellHtml = renderShell({
+    refreshJob: reconciled.job,
+    refreshActive: reconciled.active,
+  });
+  assert.match(shellHtml, /data-active="false"/);
+  assert.match(shellHtml, /aria-busy="false"/);
+  assert.ok(shellHtml.includes(">Refresh<"));
+  assert.equal(shellHtml.includes('disabled=""'), false);
+});
+
+test("reconcileRefreshStatus protects in-flight requests, stale cache, timeouts, and history", () => {
+  const olderInterrupted = makeJob({
+    id: "00000000-0000-0000-0000-000000000001",
+    status: "interrupted",
+    requested_at: "2026-12-03T06:34:26Z",
+  });
+  const newerSucceeded = makeJob({
+    id: "00000000-0000-0000-0000-000000000002",
+    status: "partial",
+    requested_at: "2026-12-03T16:29:56Z",
+    totals: { ...ZERO_TOTALS, providers_completed: 3, providers_succeeded: 2, providers_failed: 1, inserted: 397 },
+  });
+
+  // 1. In-flight POST/poll must never be overwritten by an older latest_job from /status.
+  const duringStart = refresh.reconcileRefreshStatus(
+    {
+      job: null,
+      active: true,
+      isHistorical: false,
+      history: [olderInterrupted],
+      sessionJobId: null,
+    },
+    statusData({ active_job: null, latest_job: olderInterrupted }),
+    { controllerActive: true },
+  );
+  assert.equal(duringStart.active, true);
+  assert.equal(duringStart.job, null);
+
+  // 2. Stale cached status response carrying older latest_job cannot override newer job.
+  const staleCache = refresh.reconcileRefreshStatus(
+    {
+      job: newerSucceeded,
+      active: false,
+      isHistorical: false,
+      history: [newerSucceeded],
+      sessionJobId: newerSucceeded.id,
+    },
+    statusData({ active_job: null, latest_job: olderInterrupted }),
+    { controllerActive: false },
+  );
+  assert.equal(staleCache.job?.id, newerSucceeded.id);
+  assert.deepEqual(
+    staleCache.history.map((item) => item.id),
+    [newerSucceeded.id, olderInterrupted.id],
+  );
+
+  // 3. New summary replaces current panel while preserving older interrupted job in history.
+  const panelWithHistory = renderPanel({
+    job: staleCache.job,
+    active: false,
+    isHistorical: false,
+    history: staleCache.history,
+    status: statusData({ active_job: null, latest_job: newerSucceeded }),
+  });
+  assert.ok(panelWithHistory.includes("Refresh finished with provider errors"));
+  assert.ok(panelWithHistory.includes("Previous refresh history"));
+  assert.ok(panelWithHistory.includes("Refresh interrupted by a server restart"));
+
+  // 4. Failed /status check clears stale active running job so button resets to idle.
+  const running = makeJob({ id: "running-1", status: "running" });
+  const afterFailure = refresh.reconcileRefreshStatus(
+    {
+      job: running,
+      active: false,
+      isHistorical: false,
+      history: [],
+      sessionJobId: null,
+    },
+    null,
+    { controllerActive: false, failed: true },
+  );
+  assert.equal(afterFailure.active, false);
+  assert.equal(afterFailure.job, null);
+
+  // 5. Timed-out active job does not re-enter automatic track loop, while active non-timed-out does.
+  const noLoop = refresh.reconcileRefreshStatus(
+    {
+      job: running,
+      active: false,
+      isHistorical: false,
+      history: [],
+      sessionJobId: running.id,
+    },
+    statusData({ active_job: running, latest_job: olderInterrupted }),
+    { controllerActive: false, timedOutJobId: running.id },
+  );
+  assert.equal(noLoop.active, false);
+  assert.equal(noLoop.jobToTrack, null);
+
+  const adopted = refresh.reconcileRefreshStatus(
+    {
+      job: null,
+      active: false,
+      isHistorical: false,
+      history: [],
+      sessionJobId: null,
+    },
+    statusData({ active_job: running, latest_job: olderInterrupted }),
+    { controllerActive: false },
+  );
+  assert.equal(adopted.active, true);
+  assert.equal(adopted.jobToTrack?.id, running.id);
+});
+
+test("terminal track releases active state and cancelled is treated as terminal", async () => {
+  const fake = fakeApi();
+  const { events, controller } = controllerFor(fake.api);
+  const cancelled = makeJob({ status: "cancelled" });
+
+  assert.equal(refresh.isTerminalRefreshStatus("cancelled"), true);
+  assert.equal(refresh.isRefreshJobActive(cancelled), false);
+  assert.equal(refresh.refreshStatusLabel(cancelled), "Refresh cancelled");
+
+  const result = await controller.track(cancelled);
+  assert.equal(result, cancelled);
+  assert.equal(events.active.at(-1), false);
+  assert.equal(fake.calls.get.length, 0);
+});
