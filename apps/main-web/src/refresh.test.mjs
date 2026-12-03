@@ -814,3 +814,11 @@ test("the header only spins while a job runs and shows provider progress", () =>
   assert.match(cooling, /disabled=""/);
   assert.match(cooling, /Refresh available in 20s\./);
 });
+
+test("refresh panel disables triggers when no providers are registered", () => {
+  const html = renderPanel({
+    status: statusData({ allowed_providers: [] }),
+  });
+  assert.match(html, /disabled=""/);
+  assert.match(html, /title="No ingestion providers are registered on this server\."/);
+});

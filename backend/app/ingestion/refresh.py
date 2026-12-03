@@ -572,7 +572,10 @@ class RefreshJobStore:
             if cooldown_seconds > 0:
                 row.cooldown_until = now + timedelta(seconds=cooldown_seconds)
             failed = [item for item in providers if item.get("status") == "failed"]
-            if failed:
+            if not providers:
+                row.error_category = SourceErrorCategory.configuration.value
+                row.error_detail = "no registered providers were executed"
+            elif failed:
                 row.error_category = (
                     failed[0].get("error_category")
                     or SourceErrorCategory.unknown.value
@@ -810,6 +813,10 @@ class RefreshService:
 
     def _validate(self, provider_ids: Sequence[str] | None) -> tuple[str, ...]:
         if provider_ids is None:
+            if not self._provider_ids:
+                raise InvalidRefreshRequestError(
+                    "at least one registered provider is required"
+                )
             return self._provider_ids
         requested: list[str] = []
         for value in provider_ids:

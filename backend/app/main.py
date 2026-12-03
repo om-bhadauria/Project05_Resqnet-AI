@@ -140,6 +140,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if app_settings.seed_demo_data:
                 with app.state.database.transaction() as session:
                     seed_demo_data(session, app_settings.demo_password)
+            if app_settings.is_production:
+                try:
+                    app.state.refresh_service.register_providers()
+                except Exception as exc:
+                    # Missing or read-only source table must leave startup resilient.
+                    logger.warning(
+                        "Provider metadata registration skipped (%s)",
+                        type(exc).__name__,
+                    )
             try:
                 recovered = app.state.refresh_service.initialize()
                 if recovered:

@@ -4,6 +4,14 @@ RESQNET AI is a proposed disaster-intelligence platform. The initial scope is fl
 
 This repository contains **Milestone 8: Production Release Candidate (v1.0.0-rc1)**. The platform features an end-to-end operational disaster management architecture comprising a hardened FastAPI backend and three client surfaces: **Main Web Dashboard** (global disaster intelligence), **Rescue Dashboard** (verifier triage and rescue operations console), and **Citizen Mobile** (Android/iOS Flutter app with Live and Demo product flavors). The platform includes automated database health checks, structured JSON logging with automated PII redaction, WAL-safe database backup tooling, Kubernetes-compliant health probes, production Nginx configurations, and release-ready Android code signing. External feeds (USGS, GDACS, NASA EONET) and heuristic risk scoring (`flood-rules-v0.1`) are explicitly labeled with data provenance and uncertainty. Live carrier SMS, push notifications, and live Copernicus CDSE satellite downloads require authorized operational credentials and remain safely fenced in development and test environments.
 
+## Live Applications
+
+| Surface | Role | Live URL |
+| --- | --- | --- |
+| Main Dashboard | Public situation intelligence & operator source health (`apps/main-web`) | [https://resqnet-main-web.vercel.app](https://resqnet-main-web.vercel.app) |
+| Rescue Dashboard | Authenticated verifier triage & rescue operations console (`apps/rescue-dashboard`) | [https://resqnet-rescue-dashboard.vercel.app](https://resqnet-rescue-dashboard.vercel.app) |
+| Backend API | FastAPI service & OpenAPI/health endpoints (`backend`) | [https://resqnet-api-zei6.onrender.com](https://resqnet-api-zei6.onrender.com) |
+
 ## Applications
 
 | Application | Planned technology | Purpose | Current status |

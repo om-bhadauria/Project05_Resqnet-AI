@@ -642,3 +642,32 @@ def test_api_missing_table_boots_and_returns_503(tmp_path: Path) -> None:
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "refresh_unavailable"
         assert client.get("/api/v1/health").status_code == 200
+
+
+def test_empty_provider_registry_cannot_report_successful_refresh(
+    tmp_path: Path,
+) -> None:
+    from app.ingestion.refresh import RefreshJobStore
+
+    db = Database("sqlite:///" + (tmp_path / "empty-providers.db").as_posix())
+    Base.metadata.create_all(db.engine)
+    executor = RecordingExecutor()
+    try:
+        with pytest.raises(ValueError, match="at least one provider must be registered"):
+            RefreshService(
+                db,
+                ingestion_factory=lambda: IngestionService(db, adapters=()),
+                provider_ids=(),
+                cooldown_seconds=30,
+                executor=executor,
+            )
+
+        # Even direct job-store completion with zero providers must fail explicitly.
+        store = RefreshJobStore(db)
+        _, execution = store.create(())
+        finished = store.finish(execution, cooldown_seconds=0)
+        assert finished["status"] == "failed"
+        assert finished["error_category"] == SourceErrorCategory.configuration.value
+        assert finished["error_detail"] == "no registered providers were executed"
+    finally:
+        db.engine.dispose()

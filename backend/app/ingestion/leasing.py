@@ -340,17 +340,19 @@ class LeaseStore:
                 .values(**values)
                 .on_conflict_do_nothing(index_elements=["name"])
             )
+            return _affected_rows(session.execute(statement)) == 1
         elif dialect == "postgresql":
             statement = (
                 postgresql_insert(SchedulerLeaseModel)
                 .values(**values)
                 .on_conflict_do_nothing(index_elements=["name"])
+                .returning(SchedulerLeaseModel.name)
             )
+            return session.scalar(statement) is not None
         else:  # pragma: no cover - only the two supported dialects reach here
             raise RuntimeError(
                 f"Unsupported database dialect for scheduler leases: {dialect}"
             )
-        return _affected_rows(session.execute(statement)) == 1
 
     def _lock_existing_and_now(self, session: Session, name: str) -> datetime | None:
         """Serialize an existing-row decision before sampling the clock.

@@ -1104,6 +1104,40 @@ def test_database_clock_uses_wall_time_sql_without_postgresql_runtime(dialect) -
         assert "CURRENT_TIMESTAMP" in sql
 
 
+def test_insert_if_absent_postgresql_uses_returning_and_ignores_negative_rowcount(
+    database: Database,
+) -> None:
+    store = LeaseStore(database, clock=FixedClock())
+    pg = postgresql_dialect.dialect()
+    session = Mock()
+    session.get_bind.return_value.dialect = pg
+    session.scalar.side_effect = ["scheduler", None]
+    session.execute.return_value.rowcount = -1
+
+    inserted = store._insert_if_absent(
+        session,
+        name="scheduler",
+        owner_id="instance-a",
+        now=NOW,
+        expires_at=NOW + timedelta(seconds=TTL),
+    )
+    conflicted = store._insert_if_absent(
+        session,
+        name="scheduler",
+        owner_id="instance-b",
+        now=NOW,
+        expires_at=NOW + timedelta(seconds=TTL),
+    )
+
+    assert inserted is True
+    assert conflicted is False
+    session.execute.assert_not_called()
+    statement = session.scalar.call_args_list[0].args[0]
+    sql = str(statement.compile(dialect=pg))
+    assert "ON CONFLICT (name) DO NOTHING" in sql
+    assert "RETURNING scheduler_leases.name" in sql
+
+
 def test_default_clock_reads_database_time(database: Database) -> None:
     store = LeaseStore(database)
     before = datetime.now(timezone.utc)

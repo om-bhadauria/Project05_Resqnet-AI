@@ -141,13 +141,16 @@ export default function RefreshPanel({
 
   const jobActive = active || isRefreshJobActive(job);
   const cooldown = cooldownSeconds > 0;
+  const noProviders = status !== null && status.allowed_providers.length === 0;
   const disabledReason = jobActive
     ? "A live refresh is already running."
     : cooldown
       ? `Refresh available in ${cooldownSeconds}s.`
       : status === null
         ? "Refresh status is loading or unavailable on this server."
-        : null;
+        : noProviders
+          ? "No ingestion providers are registered on this server."
+          : null;
   const counts = job ? refreshCounts(job.totals) : null;
   const completed = job?.totals.providers_completed ?? 0;
   const total = job?.totals.providers_total ?? 0;
