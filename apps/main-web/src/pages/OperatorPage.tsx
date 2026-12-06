@@ -88,9 +88,10 @@ export default function OperatorPage({
         <p className="rq-eyebrow">OPERATOR ACCESS</p>
         <h1>Ingestion operator sign-in</h1>
         <p className="rq-lede">
-          Public monitoring stays open to everyone. Signing in here only unlocks
-          the protected provider-refresh controls, using the existing backend
-          login and rescue_operator role. No account is created here.
+          Public data-source viewing and rate-limited manual provider refreshes
+          are open without signing in. Signing in here unlocks protected
+          operational workflows using the existing backend login and
+          operator/verifier roles. No account is created here.
         </p>
       </div>
       <div className="rq-page-scope">
@@ -228,7 +229,7 @@ export default function OperatorPage({
               <div>
                 <h2>Operator sign-in</h2>
                 <p className="rq-panel-sub">
-                  Required for manual provider ingestion only
+                  Required for protected verification and coordination actions only
                 </p>
               </div>
             </div>

@@ -31,11 +31,13 @@ SOURCE_KEYS = {
     "last_ingestion_attempted_at",
     "last_received_records",
     "last_accepted_records",
+    "last_inserted_records",
     "last_rejected_records",
     "last_updated_records",
     "last_duplicate_records",
     "last_error_category",
     "freshness",
+    "status",
     "created_at",
     "updated_at",
 }
@@ -65,6 +67,8 @@ def test_registered_source_is_listed_without_credentials(client) -> None:
     assert item["enabled"] is True
     # Phase 1A performs no polling: a configured source is not a synced source.
     assert item["freshness"] == "unknown"
+    assert item["status"] == "unknown"
+    assert item["last_inserted_records"] is None
     assert item["last_successful_update_at"] is None
     assert item["created_at"].endswith("Z")
 
@@ -107,6 +111,7 @@ def test_source_health_tracks_attempts_without_external_calls(client) -> None:
     assert failed["last_error_category"] == "timeout"
     assert failed["last_successful_update_at"] is None
     assert failed["freshness"] == "unknown"
+    assert failed["status"] == "unavailable"
 
     with client.app.state.database.transaction() as session:
         record_sync_attempt(
@@ -114,12 +119,19 @@ def test_source_health_tracks_attempts_without_external_calls(client) -> None:
             "test-agency",
             succeeded=True,
             attempted_at=datetime.now(timezone.utc),
+            received_records=5,
+            accepted_records=4,
+            rejected_records=0,
+            updated_records=1,
+            duplicate_records=1,
         )
 
     healthy = client.get("/api/v1/sources/test-agency").json()["data"]
     assert healthy["last_error_category"] is None
     assert healthy["last_successful_update_at"] is not None
     assert healthy["freshness"] == "current"
+    assert healthy["status"] == "healthy"
+    assert healthy["last_inserted_records"] == 2
 
     with client.app.state.database.transaction() as session:
         record_sync_attempt(
@@ -131,6 +143,11 @@ def test_source_health_tracks_attempts_without_external_calls(client) -> None:
 
     stale = client.get("/api/v1/sources/test-agency").json()["data"]
     assert stale["freshness"] == "stale"
+    assert stale["status"] == "degraded"
+
+    register_source(client, "disabled-agency", name="Disabled Agency", enabled=False)
+    disabled = client.get("/api/v1/sources/disabled-agency").json()["data"]
+    assert disabled["status"] == "disabled"
 
 
 def test_source_validation_rules(client) -> None:

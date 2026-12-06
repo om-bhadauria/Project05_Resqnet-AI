@@ -7,6 +7,7 @@
 import type {
   DataSourceRecord,
   EventFreshness,
+  SourceAvailabilityStatus,
   SourceFreshness,
   VerificationStatus,
 } from "./types";
@@ -131,6 +132,25 @@ export const FRESHNESS_EXPLANATIONS: Record<SourceFreshness, string> = {
     "No usable provider timestamp was supplied. RESQNET does not treat retrieval time as evidence that the event is current.",
   unavailable:
     "No successful ingestion has completed and the last attempt failed. This is a provider-health state, not evidence that no hazard exists.",
+};
+
+export const SOURCE_STATUS_LABELS: Record<SourceAvailabilityStatus, string> = {
+  healthy: "Healthy",
+  degraded: "Degraded",
+  unavailable: "Unavailable",
+  disabled: "Disabled",
+  unknown: "Unknown",
+};
+
+export const SOURCE_STATUS_EXPLANATIONS: Record<SourceAvailabilityStatus, string> = {
+  healthy:
+    "Enabled, current within the freshness window, and the latest attempt finished without errors or rejections.",
+  degraded:
+    "A prior fetch succeeded, but the latest attempt failed, rejected invalid records, or is older than the freshness window.",
+  unavailable:
+    "No successful fetch has completed and the latest attempt failed. This is a provider-health state, not evidence that no hazard exists.",
+  disabled: "Ingestion for this provider is disabled in the server registry.",
+  unknown: "No ingestion or update attempt has completed yet.",
 };
 
 export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {

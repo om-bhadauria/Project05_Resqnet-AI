@@ -138,54 +138,71 @@ def _audit_rows(
 
 
 # ---------------------------------------------------------------------------
-# Rejection before any side effect
+# Public access + strict validation and protected-route isolation (Phase 1)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("method,path,body", REFRESH_REQUESTS)
-def test_anonymous_and_invalid_tokens_receive_401(
-    tmp_path: Path, method: str, path: str, body
+def test_public_visitor_can_view_status_history_and_trigger_refresh(
+    tmp_path: Path,
 ) -> None:
-    client, executor, _, http_client, _ = _client(
+    client, executor, _, _, _ = _client(
         tmp_path,
-        _responses(gdacs=gdacs_rss([])),
+        _responses(usgs=usgs_collection([usgs_feature()])),
     )
     with client:
-        for headers in (
-            None,
-            {"Authorization": "Bearer not-a-real-token"},
-            {"Authorization": "Basic Z3Vlc3Q6Z3Vlc3Q="},
-        ):
-            response = _request(client, method, path, headers=headers, body=body)
-            assert response.status_code == 401
+        pre = client.get("/api/v1/ingestion/refresh/status")
+        assert pre.status_code == 200
+        assert pre.json()["data"]["allowed_providers"] == ["gdacs", "eonet", "usgs"]
 
-        assert executor.pending == 0
-        assert http_client.calls == []
-        assert _job_count(client) == 0
-        assert _audit_rows(client) == []
+        started = client.post(
+            "/api/v1/ingestion/refresh",
+            json={"providers": ["usgs"]},
+        )
+        assert started.status_code == 202
+        job_id = started.json()["data"]["id"]
+
+        requested = _audit_rows(client, AUDIT_REQUESTED_ACTION)
+        assert len(requested) == 1
+        assert requested[0].actor_user_id is None
+        assert requested[0].organization_id is None
+        assert requested[0].details["access_scope"] == "public"
+
+        executor.run_next()
+
+        detail = client.get(f"/api/v1/ingestion/refresh/{job_id}")
+        assert detail.status_code == 200
+        assert detail.json()["data"]["status"] == "succeeded"
+
+        history = client.get("/api/v1/ingestion/refresh")
+        assert history.status_code == 200
+        assert history.json()["meta"]["total"] == 1
 
 
-@pytest.mark.parametrize("email", [CITIZEN_EMAIL, VERIFIER_EMAIL])
-@pytest.mark.parametrize("method,path,body", REFRESH_REQUESTS)
-def test_authenticated_non_operator_roles_receive_403(
-    tmp_path: Path, email: str, method: str, path: str, body
+def test_privileged_operational_routes_remain_protected_when_refresh_is_public(
+    tmp_path: Path,
 ) -> None:
-    client, executor, _, http_client, _ = _client(
-        tmp_path,
-        _responses(gdacs=gdacs_rss([])),
-    )
+    client, _, _, _, _ = _client(tmp_path, _responses(gdacs=gdacs_rss([])))
     with client:
-        headers = _login(client, email)
-        response = _request(client, method, path, headers=headers, body=body)
-        assert response.status_code == 403
+        # Privileged routes reject anonymous requests (401)
+        for method, path, body in [
+            ("post", "/api/v1/incidents", {"category": "flood", "description": "Water", "location_text": "Loc"}),
+            ("get", "/api/v1/incidents/review-queue", None),
+            ("post", f"/api/v1/incidents/{MISSING_JOB_ID}/verification", {"verification_status": "verified", "reason": "Verified"}),
+            ("post", "/api/v1/rescue-tasks", {"incident_id": MISSING_JOB_ID, "title": "Assist", "priority": "high"}),
+            ("post", "/api/v1/alerts", {"incident_id": MISSING_JOB_ID, "title": "Alert", "message": "Evacuate"}),
+            ("post", "/api/v1/satellite/aois", {"name": "Zone"}),
+        ]:
+            res = _request(client, method, path, body=body)
+            assert res.status_code == 401, (method, path, res.status_code)
 
-        assert executor.pending == 0
-        assert http_client.calls == []
-        assert _job_count(client) == 0
-        assert _audit_rows(client) == []
+        # Authenticated citizen cannot access verifier/operator endpoints (403)
+        cit_headers = _login(client, CITIZEN_EMAIL)
+        assert client.get("/api/v1/incidents/review-queue", headers=cit_headers).status_code == 403
+        assert client.get("/api/v1/rescue-teams", headers=cit_headers).status_code == 403
+        assert client.post(f"/api/v1/alerts/{MISSING_JOB_ID}/approve", json={"reason": "No"}, headers=cit_headers).status_code == 403
 
 
-def test_invalid_provider_request_is_rejected_before_any_audit(
+def test_invalid_provider_request_and_oversized_payload_are_rejected(
     tmp_path: Path,
 ) -> None:
     client, executor, _, http_client, _ = _client(
@@ -193,18 +210,83 @@ def test_invalid_provider_request_is_rejected_before_any_audit(
         _responses(gdacs=gdacs_rss([])),
     )
     with client:
-        headers = _operator_login(client)
-        response = client.post(
+        for body in (
+            {"providers": ["https://attacker.test/feed"]},
+            {"providers": ["gdacs", "eonet", "usgs", "extra"]},
+            {"url": "https://attacker.test/feed"},
+        ):
+            response = _request(client, "post", "/api/v1/ingestion/refresh", body=body)
+            assert response.status_code == 422
+
+        oversized = client.post(
             "/api/v1/ingestion/refresh",
-            json={"providers": ["https://attacker.test/feed"]},
-            headers=headers,
+            content=b'{"providers": ["gdacs"], "pad": "' + b"a" * 5000 + b'"}',
+            headers={"Content-Type": "application/json"},
         )
-        assert response.status_code == 422
+        assert oversized.status_code == 413
 
         assert executor.pending == 0
         assert http_client.calls == []
         assert _job_count(client) == 0
         assert _audit_rows(client) == []
+
+
+def test_database_global_rolling_window_rate_limit_blocks_job_storms(
+    tmp_path: Path,
+) -> None:
+    settings = settings_for(tmp_path / "global-limit.db")
+    settings = replace(
+        settings,
+        refresh_cooldown_seconds=0,
+        refresh_global_window_seconds=900,
+        refresh_global_max_requests=2,
+        rate_limit_refresh_requests=100,
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.database.engine)
+    app.state.refresh_service.close()
+    clock = Clock()
+    executor = RecordingExecutor()
+    http_client = FakeHttpClient(_responses(gdacs=gdacs_rss([])))
+    from app.ingestion.providers.gdacs import GdacsAdapter
+    from app.ingestion.service import IngestionService
+
+    service = RefreshService(
+        app.state.database,
+        ingestion_factory=lambda: IngestionService(
+            app.state.database,
+            http_client=http_client,
+            adapters=[GdacsAdapter(feed_url="https://provider.test/gdacs")],
+            now_factory=clock,
+        ),
+        provider_ids=("gdacs",),
+        cooldown_seconds=0,
+        now_factory=clock,
+        lease_clock=clock,
+        executor=executor,
+        global_window_seconds=900,
+        global_max_requests=2,
+    )
+    app.state.refresh_service = service
+
+    with TestClient(app) as client:
+        assert client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]}).status_code == 202
+        executor.run_next()
+        clock.advance(10)
+        assert client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]}).status_code == 202
+        executor.run_next()
+
+        blocked = client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]})
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "rate_limited"
+        assert int(blocked.headers["Retry-After"]) >= 880
+
+        status = client.get("/api/v1/ingestion/refresh/status").json()["data"]
+        assert status["cooldown_active"] is True
+        assert status["cooldown_retry_after_seconds"] >= 880
+
+        clock.advance(901)
+        assert client.post("/api/v1/ingestion/refresh", json={"providers": ["gdacs"]}).status_code == 202
 
 
 # ---------------------------------------------------------------------------
@@ -282,6 +364,7 @@ def test_accepted_trigger_records_actor_providers_and_job(tmp_path: Path) -> Non
         assert record.created_at is not None
         assert record.details == {
             "trigger": "manual",
+            "access_scope": "authenticated",
             "job_id": job_id,
             "requested_providers": "gdacs",
         }

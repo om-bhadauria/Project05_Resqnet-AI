@@ -374,8 +374,8 @@ def test_production_startup_registers_providers_and_allows_operator_refresh(
                 http_client=fake_http,
             )
 
-            # Anonymous and citizen callers cannot view refresh controls or trigger refresh.
-            assert client.post("/api/v1/ingestion/refresh").status_code == 401
+            # Protected operational endpoints remain locked to authenticated rescue operators.
+            assert client.get("/api/v1/rescue-tasks").status_code == 401
             citizen_login = client.post(
                 "/api/v1/auth/login",
                 json={"email": "citizen@resqnet.test", "password": "ProdCitizen!2026"},
@@ -384,11 +384,10 @@ def test_production_startup_registers_providers_and_allows_operator_refresh(
                 "Authorization": f"Bearer {citizen_login.json()['data']['access_token']}"
             }
             assert (
-                client.post("/api/v1/ingestion/refresh", headers=citizen_headers).status_code
+                client.get("/api/v1/rescue-tasks", headers=citizen_headers).status_code
                 == 403
             )
 
-            # Authorized operator can inspect status, start refresh (202), and poll result.
             op_login = client.post(
                 "/api/v1/auth/login",
                 json={"email": "operator@resqnet.test", "password": "ProdOperator!2026"},
@@ -397,25 +396,24 @@ def test_production_startup_registers_providers_and_allows_operator_refresh(
             op_headers = {
                 "Authorization": f"Bearer {op_login.json()['data']['access_token']}"
             }
-
-            status_resp = client.get(
-                "/api/v1/ingestion/refresh/status", headers=op_headers
+            assert (
+                client.get("/api/v1/rescue-tasks", headers=op_headers).status_code
+                == 200
             )
+
+            # Public Data Sources callers can inspect status, start refresh (202), and poll result.
+            status_resp = client.get("/api/v1/ingestion/refresh/status")
             assert status_resp.status_code == 200
             assert status_resp.json()["data"]["allowed_providers"] == list(PROVIDER_IDS)
 
-            trigger = client.post(
-                "/api/v1/ingestion/refresh", json={}, headers=op_headers
-            )
+            trigger = client.post("/api/v1/ingestion/refresh", json={})
             assert trigger.status_code == 202
             job_id = trigger.json()["data"]["id"]
 
             # Wait briefly for the background thread pool executor to complete.
             app.state.refresh_service._executor.shutdown(wait=True)
 
-            polled = client.get(
-                f"/api/v1/ingestion/refresh/{job_id}", headers=op_headers
-            )
+            polled = client.get(f"/api/v1/ingestion/refresh/{job_id}")
             assert polled.status_code == 200
             job = polled.json()["data"]
             assert job["status"] == "partial"

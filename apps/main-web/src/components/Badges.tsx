@@ -1,12 +1,41 @@
 import {
   FRESHNESS_EXPLANATIONS,
   FRESHNESS_LABELS,
+  SOURCE_STATUS_EXPLANATIONS,
+  SOURCE_STATUS_LABELS,
   VERIFICATION_LABELS,
   displayLabel,
 } from "../lib/format";
 import { hazardIcon, hazardTone } from "../lib/hazards";
-import type { SourceFreshness, VerificationStatus } from "../lib/types";
+import type {
+  SourceAvailabilityStatus,
+  SourceFreshness,
+  VerificationStatus,
+} from "../lib/types";
 import Icon from "./Icon";
+
+const AVAILABILITY_TONES: Record<SourceAvailabilityStatus, string> = {
+  healthy: "good",
+  degraded: "warn",
+  unavailable: "bad",
+  disabled: "neutral",
+  unknown: "neutral",
+};
+
+export function AvailabilityBadge({
+  status,
+}: {
+  status: SourceAvailabilityStatus;
+}) {
+  return (
+    <span
+      className={`rq-badge rq-badge--${AVAILABILITY_TONES[status]}`}
+      title={SOURCE_STATUS_EXPLANATIONS[status]}
+    >
+      {SOURCE_STATUS_LABELS[status]}
+    </span>
+  );
+}
 
 export function FreshnessBadge({
   value,

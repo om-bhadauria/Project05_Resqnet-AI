@@ -97,6 +97,11 @@ def _rate_limit_bucket(method: str, path: str, settings: Settings) -> tuple[str,
         return "weather", settings.rate_limit_weather_requests
     if method == "POST" and path.rstrip("/") == REFRESH_TRIGGER_PATH:
         return "refresh", settings.rate_limit_refresh_requests
+    if method == "GET" and (
+        path.rstrip("/") == REFRESH_TRIGGER_PATH
+        or path.startswith(f"{REFRESH_TRIGGER_PATH}/")
+    ):
+        return "refresh_read", settings.rate_limit_refresh_read_requests
     if method == "POST" and path.rstrip("/") == SATELLITE_DISCOVERY_PATH:
         return "satellite", settings.rate_limit_satellite_requests
     return "default", settings.rate_limit_default_requests
@@ -158,16 +163,21 @@ class RequestBodyLimitMiddleware:
         max_bytes: int,
         *,
         upload_max_bytes: int | None = None,
+        refresh_max_bytes: int | None = None,
     ) -> None:
         self.app = app
         self._max_bytes = max_bytes
         self._upload_max_bytes = max(max_bytes, upload_max_bytes or max_bytes)
+        self._refresh_max_bytes = min(max_bytes, refresh_max_bytes or max_bytes)
 
     def _limit_for(self, scope: Scope) -> int:
         if scope.get("method", "").upper() != "POST":
             return self._max_bytes
-        if INCIDENT_EVIDENCE_PATTERN.match(scope.get("path", "")):
+        path = scope.get("path", "")
+        if INCIDENT_EVIDENCE_PATTERN.match(path):
             return self._upload_max_bytes
+        if path.rstrip("/") == REFRESH_TRIGGER_PATH:
+            return self._refresh_max_bytes
         return self._max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

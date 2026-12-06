@@ -85,18 +85,19 @@ class RefreshActor:
 
 def _requested_audit(
     job: RefreshJobModel,
-    actor: RefreshActor,
+    actor: RefreshActor | None,
     moment: datetime,
 ) -> AuditEventModel:
     return AuditEventModel(
-        organization_id=actor.organization_id,
-        actor_user_id=actor.user_id,
+        organization_id=actor.organization_id if actor is not None else None,
+        actor_user_id=actor.user_id if actor is not None else None,
         action=AUDIT_REQUESTED_ACTION,
         entity_type=AUDIT_ENTITY_TYPE,
         entity_id=job.id,
         reason="Manual ingestion refresh requested",
         details={
             "trigger": job.trigger,
+            "access_scope": "authenticated" if actor is not None else "public",
             "job_id": job.id,
             "requested_providers": ",".join(job.requested_providers or []),
         },
@@ -161,6 +162,19 @@ class RefreshCooldownError(RuntimeError):
         super().__init__("Refresh is cooling down.")
         self.retry_after_seconds = max(1, int(retry_after_seconds))
         self.cooldown_until = cooldown_until
+
+
+class RefreshRateLimitError(RuntimeError):
+    """The shared database-backed global trigger budget has been exceeded."""
+
+    def __init__(
+        self,
+        retry_after_seconds: int,
+        reset_at: datetime | None = None,
+    ) -> None:
+        super().__init__("Too many refresh requests. Please retry later.")
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
+        self.reset_at = reset_at
 
 
 class RefreshStorageUnavailableError(RuntimeError):
@@ -301,13 +315,21 @@ class RefreshJobStore:
         now_factory: Callable[[], datetime] | None = None,
         lease_clock: LeaseClock | None = None,
         liveness_ttl_seconds: int = 90,
+        global_window_seconds: int = 900,
+        global_max_requests: int = 10,
     ) -> None:
         if liveness_ttl_seconds <= 0:
             raise ValueError("liveness_ttl_seconds must be positive")
+        if global_window_seconds <= 0:
+            raise ValueError("global_window_seconds must be positive")
+        if global_max_requests < 0:
+            raise ValueError("global_max_requests must not be negative")
         self._database = database
         self.instance_id = str(uuid4())
         self.leases = LeaseStore(database, clock=lease_clock)
         self.liveness_ttl_seconds = liveness_ttl_seconds
+        self.global_window_seconds = global_window_seconds
+        self.global_max_requests = global_max_requests
         self._now_factory = now_factory or self.leases.now
 
     def now(self) -> datetime:
@@ -387,6 +409,10 @@ class RefreshJobStore:
                         _aware(latest.cooldown_until),
                     )
 
+                wait_seconds, reset_at = self._global_limit_wait_in(session, now)
+                if wait_seconds > 0:
+                    raise RefreshRateLimitError(wait_seconds, reset_at)
+
                 session.add(job)
                 try:
                     session.flush()
@@ -394,21 +420,55 @@ class RefreshJobStore:
                     # Another process won the single-flight race.
                     raise _ConflictAfterRace() from exc
                 session.refresh(job)
-                if actor is not None:
-                    # The trigger audit commits in the same transaction as the
-                    # job row: a rejected or rolled-back request leaves neither.
-                    session.add(_requested_audit(job, actor, now))
-                    session.flush()
+                # Record trigger audit in the same transaction so public and
+                # operator triggers alike leave a tamper-evident operational log.
+                session.add(_requested_audit(job, actor, now))
+                session.flush()
                 return _job_dict(job), RefreshExecution(job.id, fence, authority)
         except _ConflictAfterRace:
             active = self.active()
             raise RefreshConflictError(active or {}) from None
-        except (RefreshConflictError, RefreshCooldownError):
+        except (RefreshConflictError, RefreshCooldownError, RefreshRateLimitError):
             raise
         except TransactionCommitError as exc:
             raise RefreshStorageUnavailableError(
                 "Refresh job storage is unavailable."
             ) from exc
+        except SQLAlchemyError as exc:
+            raise RefreshStorageUnavailableError(
+                "Refresh job storage is unavailable."
+            ) from exc
+
+    def _global_limit_wait_in(
+        self,
+        session: Session,
+        now: datetime,
+    ) -> tuple[int, datetime | None]:
+        if self.global_max_requests <= 0:
+            return 0, None
+        window_cutoff = now - timedelta(seconds=self.global_window_seconds)
+        recent_requests = session.scalars(
+            select(RefreshJobModel.requested_at)
+            .where(
+                RefreshJobModel.trigger == "manual",
+                RefreshJobModel.requested_at >= window_cutoff,
+            )
+            .order_by(RefreshJobModel.requested_at.asc())
+        ).all()
+        if len(recent_requests) < self.global_max_requests:
+            return 0, None
+        oldest = ensure_utc(recent_requests[0])
+        reset_at = oldest + timedelta(seconds=self.global_window_seconds)
+        wait_seconds = max(
+            1,
+            math.ceil((reset_at - ensure_utc(now)).total_seconds()),
+        )
+        return wait_seconds, reset_at
+
+    def global_rate_limit_wait(self, now: datetime) -> tuple[int, datetime | None]:
+        try:
+            with self._database.session() as session:
+                return self._global_limit_wait_in(session, now)
         except SQLAlchemyError as exc:
             raise RefreshStorageUnavailableError(
                 "Refresh job storage is unavailable."
@@ -792,6 +852,8 @@ class RefreshService:
         lease_clock: LeaseClock | None = None,
         liveness_ttl_seconds: int = 90,
         heartbeat_interval_seconds: float | None = None,
+        global_window_seconds: int = 900,
+        global_max_requests: int = 10,
     ) -> None:
         if not provider_ids:
             raise ValueError("at least one provider must be registered")
@@ -815,6 +877,8 @@ class RefreshService:
         self._store = RefreshJobStore(
             database, now_factory=now_factory, lease_clock=lease_clock,
             liveness_ttl_seconds=liveness_ttl_seconds,
+            global_window_seconds=global_window_seconds,
+            global_max_requests=global_max_requests,
         )
         self._owns_executor = executor is None
         self._executor: ExecutorLike = executor or ThreadPoolExecutor(
@@ -870,6 +934,41 @@ class RefreshService:
             ) from exc
         return job
 
+    def _global_limit_wait_in(
+        self,
+        session: Session,
+        now: datetime,
+    ) -> tuple[int, datetime | None]:
+        if self.global_max_requests <= 0:
+            return 0, None
+        window_cutoff = now - timedelta(seconds=self.global_window_seconds)
+        recent_requests = session.scalars(
+            select(RefreshJobModel.requested_at)
+            .where(
+                RefreshJobModel.trigger == "manual",
+                RefreshJobModel.requested_at >= window_cutoff,
+            )
+            .order_by(RefreshJobModel.requested_at.asc())
+        ).all()
+        if len(recent_requests) < self.global_max_requests:
+            return 0, None
+        oldest = ensure_utc(recent_requests[0])
+        reset_at = oldest + timedelta(seconds=self.global_window_seconds)
+        wait_seconds = max(
+            1,
+            math.ceil((reset_at - ensure_utc(now)).total_seconds()),
+        )
+        return wait_seconds, reset_at
+
+    def global_rate_limit_wait(self, now: datetime) -> tuple[int, datetime | None]:
+        try:
+            with self._database.session() as session:
+                return self._global_limit_wait_in(session, now)
+        except SQLAlchemyError as exc:
+            raise RefreshStorageUnavailableError(
+                "Refresh job storage is unavailable."
+            ) from exc
+
     def get(self, job_id: str) -> dict[str, Any]:
         return self._store.get(job_id)
 
@@ -888,13 +987,19 @@ class RefreshService:
         latest = self._store.latest()
         now = self._store.now()
         cooldown_source = latest
-        if cooldown_source is None or cooldown_source.get("cooldown_until") is None:
-            remaining = 0
-        else:
-            remaining = _cooldown_remaining(
-                cooldown_source["cooldown_until"],
-                now,
-            )
+        cooldown_until = (
+            _aware(cooldown_source.get("cooldown_until"))
+            if cooldown_source is not None
+            else None
+        )
+        remaining = _cooldown_remaining(cooldown_until, now)
+        effective_until = cooldown_until if remaining > 0 else None
+
+        global_wait, reset_at = self._store.global_rate_limit_wait(now)
+        if global_wait > remaining and reset_at is not None:
+            remaining = global_wait
+            effective_until = reset_at
+
         return {
             "mode": "manual",
             "allowed_providers": list(self._provider_ids),
@@ -902,11 +1007,7 @@ class RefreshService:
             "latest_job": latest,
             "cooldown_active": remaining > 0,
             "cooldown_retry_after_seconds": remaining,
-            "cooldown_until": (
-                cooldown_source.get("cooldown_until")
-                if remaining > 0 and cooldown_source is not None
-                else None
-            ),
+            "cooldown_until": effective_until,
         }
 
     def initialize(self) -> int:
@@ -1080,6 +1181,7 @@ __all__ = [
     "RefreshConflictError",
     "RefreshJobNotFoundError",
     "RefreshJobStore",
+    "RefreshRateLimitError",
     "RefreshService",
     "RefreshStorageUnavailableError",
     "TERMINAL_STATUSES",

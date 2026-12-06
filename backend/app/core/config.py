@@ -146,17 +146,22 @@ class Settings:
     rate_limit_auth_requests: int = 10
     rate_limit_incident_create_requests: int = 20
     rate_limit_weather_requests: int = 30
-    rate_limit_refresh_requests: int = 6
+    rate_limit_refresh_requests: int = 3
+    rate_limit_refresh_read_requests: int = 60
     rate_limit_max_clients: int = 4096
     max_request_bytes: int = 1_048_576
+    refresh_body_max_bytes: int = 4_096
     # Incident photo evidence is uploaded as a raw binary body. It has its own
     # cap because the JSON API limit is far too small for a phone photo. The
     # value bounds both the request body and the stored image.
     incident_evidence_max_bytes: int = 5 * 1024 * 1024
     rate_limit_incident_evidence_requests: int = 12
-    # Manual live refresh (Phase 1C.2 Stage 1). These bound one operator-
-    # triggered job; they do not schedule or poll providers.
+    # Manual live refresh (Phase 1). These bound one public or operator-
+    # triggered job across both process rate limits and shared DB state; they do
+    # not schedule or poll providers automatically.
     refresh_cooldown_seconds: int = 30
+    refresh_global_window_seconds: int = 900
+    refresh_global_max_requests: int = 10
     ingestion_timeout_seconds: float = 20.0
     ingestion_max_retries: int = 1
     # Satellite catalog discovery (Phase 2A). The provider is disabled by
@@ -415,16 +420,28 @@ class Settings:
             ),
             rate_limit_weather_requests=_env_int("RESQNET_RATE_LIMIT_WEATHER_REQUESTS", 30, 1),
             rate_limit_refresh_requests=_env_int(
-                "RESQNET_RATE_LIMIT_REFRESH_REQUESTS", 6, 1
+                "RESQNET_RATE_LIMIT_REFRESH_REQUESTS", 3, 1
+            ),
+            rate_limit_refresh_read_requests=_env_int(
+                "RESQNET_RATE_LIMIT_REFRESH_READ_REQUESTS", 60, 1
             ),
             rate_limit_max_clients=_env_int("RESQNET_RATE_LIMIT_MAX_CLIENTS", 4096, 1),
             max_request_bytes=_env_int("RESQNET_MAX_REQUEST_BYTES", 1_048_576, 1),
+            refresh_body_max_bytes=_env_int(
+                "RESQNET_REFRESH_BODY_MAX_BYTES", 4_096, 64
+            ),
             incident_evidence_max_bytes=incident_evidence_max_bytes,
             rate_limit_incident_evidence_requests=_env_int(
                 "RESQNET_RATE_LIMIT_INCIDENT_EVIDENCE_REQUESTS", 12, 1
             ),
             refresh_cooldown_seconds=_env_int(
                 "RESQNET_REFRESH_COOLDOWN_SECONDS", 30, 0
+            ),
+            refresh_global_window_seconds=_env_int(
+                "RESQNET_REFRESH_GLOBAL_WINDOW_SECONDS", 900, 1
+            ),
+            refresh_global_max_requests=_env_int(
+                "RESQNET_REFRESH_GLOBAL_MAX_REQUESTS", 10, 0
             ),
             ingestion_timeout_seconds=ingestion_timeout_seconds,
             ingestion_max_retries=ingestion_max_retries,

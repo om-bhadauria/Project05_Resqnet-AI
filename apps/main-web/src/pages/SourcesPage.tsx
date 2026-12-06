@@ -1,9 +1,7 @@
 import { useMemo } from "react";
 
 import { useAppData } from "../data/AppDataContext";
-import { useOperatorSession } from "../data/OperatorSessionContext";
 import { formatRelativeTime, lastIngestionTimestamp } from "../lib/format";
-import { operatorEntryPath } from "../lib/operatorSession";
 import { isRefreshJobActive } from "../lib/refresh";
 import type { RefreshProviderProgress } from "../lib/types";
 import { summarizeSources } from "../lib/viewModel";
@@ -15,9 +13,6 @@ import StatePanel from "../components/StatePanel";
 
 export default function SourcesPage() {
   const data = useAppData();
-  const operator = useOperatorSession();
-  const operatorSignedIn = operator.signedIn;
-  const operatorHref = operatorEntryPath("/sources");
   const summary = useMemo(() => summarizeSources(data.sources), [data.sources]);
   const lastIngestion = lastIngestionTimestamp(data.sources);
   const offline = data.connection === "offline";
@@ -73,8 +68,6 @@ export default function SourcesPage() {
 
       <RefreshPanel
         mode={data.mode}
-        operatorSignedIn={operatorSignedIn}
-        operatorEntryPath={operatorHref}
         job={data.refreshJob}
         status={data.refreshStatus}
         active={data.refreshJobActive}
@@ -215,8 +208,8 @@ export default function SourcesPage() {
                 {data.sources.map((source) => {
                   const registered =
                     allowedProviders.size === 0 || allowedProviders.has(source.id);
-                  const providerReason = !operatorSignedIn
-                    ? "Operator sign-in is required to refresh provider feeds."
+                  const providerReason = !source.enabled
+                    ? "This provider is disabled in the server registry."
                     : !registered
                       ? "This provider is not registered with the live refresh service."
                       : data.refreshStatus === null
@@ -229,7 +222,7 @@ export default function SourcesPage() {
                       now={Date.now()}
                       refreshProgress={refreshProgress.get(source.id) ?? null}
                       onRefresh={
-                        operatorSignedIn && registered
+                        source.enabled && registered
                           ? (providerId) => data.startRefresh([providerId])
                           : undefined
                       }

@@ -8,6 +8,12 @@
 
 export type EventFreshness = "current" | "stale" | "unknown";
 export type SourceFreshness = EventFreshness | "unavailable";
+export type SourceAvailabilityStatus =
+  | "healthy"
+  | "degraded"
+  | "unavailable"
+  | "disabled"
+  | "unknown";
 export type VerificationStatus =
   | "unverified"
   | "under_review"
@@ -99,11 +105,13 @@ export interface DataSourceRecord {
   last_ingestion_attempted_at: string | null;
   last_received_records: number | null;
   last_accepted_records: number | null;
+  last_inserted_records?: number | null;
   last_rejected_records: number | null;
   last_updated_records: number | null;
   last_duplicate_records: number | null;
   last_error_category: string | null;
   freshness: SourceFreshness;
+  status?: SourceAvailabilityStatus;
   created_at: string;
   updated_at: string;
 }

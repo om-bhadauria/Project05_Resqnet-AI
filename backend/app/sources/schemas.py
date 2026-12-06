@@ -37,6 +37,14 @@ class SourceFreshness(str, Enum):
     unavailable = "unavailable"
 
 
+class SourceAvailabilityStatus(str, Enum):
+    healthy = "healthy"
+    degraded = "degraded"
+    unavailable = "unavailable"
+    disabled = "disabled"
+    unknown = "unknown"
+
+
 class InvalidSourceQueryError(ValueError):
     pass
 
@@ -131,11 +139,13 @@ class SourceResponse(BaseModel):
     last_ingestion_attempted_at: datetime | None
     last_received_records: int | None
     last_accepted_records: int | None
+    last_inserted_records: int | None
     last_rejected_records: int | None
     last_updated_records: int | None
     last_duplicate_records: int | None
     last_error_category: SourceErrorCategory | None
     freshness: SourceFreshness
+    status: SourceAvailabilityStatus
     created_at: datetime
     updated_at: datetime
 

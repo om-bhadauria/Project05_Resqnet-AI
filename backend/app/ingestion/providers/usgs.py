@@ -16,8 +16,8 @@ from __future__ import annotations
 import json
 
 from app.ingestion.adapter import ProviderAdapter
-from app.ingestion.errors import ProviderParseError
-from app.ingestion.http import HttpResponse
+from app.ingestion.errors import ProviderFetchError, ProviderParseError
+from app.ingestion.http import HttpResponse, _classify_status
 from app.ingestion.models import (
     NormalizedEvent,
     ProviderBatch,
@@ -30,6 +30,7 @@ from app.ingestion.parsing import (
     finite_float,
     finite_int,
     http_url,
+    looks_like_html_document,
     parse_epoch_milliseconds,
     point_geometry,
     valid_coordinates,
@@ -86,8 +87,19 @@ class UsgsAdapter(ProviderAdapter):
             self.feed_url = feed_url
 
     def parse(self, response: HttpResponse) -> ProviderBatch:
+        if not (200 <= response.status_code < 300):
+            raise ProviderFetchError(
+                _classify_status(response.status_code),
+                f"provider returned HTTP {response.status_code}",
+            )
+        content = response.content.lstrip(b"\xef\xbb\xbf")
+        if looks_like_html_document(content, response.headers):
+            raise ProviderParseError(
+                SourceErrorCategory.unavailable,
+                "USGS returned an HTML page instead of GeoJSON",
+            )
         try:
-            document = json.loads(response.content.decode("utf-8"))
+            document = json.loads(content.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ProviderParseError(
                 SourceErrorCategory.invalid_response,

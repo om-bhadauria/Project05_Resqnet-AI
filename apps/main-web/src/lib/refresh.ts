@@ -223,11 +223,14 @@ export function describeRefreshError(error: unknown): string {
     }
     if (error.status === 429) {
       return error.retryAfterSeconds
-        ? `Refresh is cooling down. Try again in ${error.retryAfterSeconds} seconds.`
-        : "Refresh is cooling down. Try again shortly.";
+        ? `Refresh rate limit or cooldown is active. Try again in ${error.retryAfterSeconds} seconds.`
+        : "Refresh rate limit or cooldown is active. Try again shortly.";
     }
     if (error.status === 503) {
       return "Manual refresh is unavailable on this server.";
+    }
+    if (error.status !== null && error.status >= 500) {
+      return `The server returned an error (HTTP ${error.status}) while processing refresh. Try again shortly.`;
     }
     if (error.status === 422) {
       return "The server rejected this provider selection.";
@@ -317,12 +320,9 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function requireToken(options: RefreshRunOptions): string {
+function optionalToken(options: RefreshRunOptions): string | undefined {
   const token = options.getToken?.() ?? null;
-  if (!token) {
-    throw new RefreshAuthRequiredError();
-  }
-  return token;
+  return token || undefined;
 }
 
 /** POST one job and poll until it reaches a terminal status. */
@@ -337,7 +337,7 @@ export async function runRefreshJob(
       body:
         providers && providers.length > 0 ? { providers } : {},
       signal: options.signal,
-      token: requireToken(options),
+      token: optionalToken(options),
     },
   );
   const job = envelope.data;
@@ -373,7 +373,7 @@ export async function pollRefreshJob(
     await sleep(interval, options.signal);
     const envelope = await api.get<Envelope<RefreshJob>>(
       `ingestion/refresh/${job.id}`,
-      { signal: options.signal, token: requireToken(options) },
+      { signal: options.signal, token: optionalToken(options) },
     );
     job = envelope.data;
     options.onJob?.(job);
@@ -386,8 +386,8 @@ export async function pollRefreshJob(
 export interface RefreshControllerDeps {
   client: RefreshApi;
   mode: "live" | "showcase";
-  /** Bearer token for every protected refresh request, or null when absent. */
-  getToken: () => string | null;
+  /** Optional bearer token for authenticated audit attribution when signed in. */
+  getToken?: () => string | null;
   /** Called when the API rejects the token, so the UI can clear the session. */
   onUnauthorized?: () => void;
   onJob: (job: RefreshJob | null) => void;
@@ -615,10 +615,6 @@ export class RefreshController {
     if (this.active) {
       return null;
     }
-    if (!this.deps.getToken()) {
-      this.deps.onError(OPERATOR_SIGN_IN_REQUIRED_MESSAGE);
-      return null;
-    }
     this.begin();
     return this.execute(() =>
       runRefreshJob(this.deps.client, {
@@ -637,9 +633,6 @@ export class RefreshController {
   /** Adopt a job reported by the status endpoint, without POSTing again. */
   async track(job: RefreshJob): Promise<RefreshJob | null> {
     if (this.deps.mode !== "live" || this.active) {
-      return null;
-    }
-    if (!this.deps.getToken()) {
       return null;
     }
     if (isTerminalRefreshStatus(job.status)) {

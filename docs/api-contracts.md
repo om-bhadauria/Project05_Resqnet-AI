@@ -81,10 +81,10 @@ Use 400 for malformed JSON, 401 for missing/invalid auth, 403 for authorization 
 | GET /risk/assessments | List synthetic demo risk polygons, optionally filtered by bbox | Implemented local public read-only demo |
 | GET /risk/assessments/point | Read-only explainable point flood risk from rainfall, forecast, and eligible public incident evidence | Implemented local public demo heuristic; not validated |
 | GET /weather/context | Read provider-attributed rainfall context for a WGS84 point | Implemented local public read-only |
-| GET /ingestion/refresh/status | Read the active/latest manual refresh job and cooldown | Implemented local public read-only |
-| GET /ingestion/refresh | List recent manual refresh jobs | Implemented local public read-only |
-| POST /ingestion/refresh | Queue a manual refresh of allowlisted official providers | Implemented; `rescue_operator` token required |
-| GET /ingestion/refresh/{job_id} | Read one refresh job's provider progress and totals | Implemented local public read-only |
+| GET /ingestion/refresh/status | Read the active/latest manual refresh job and cooldown | Implemented public read-only |
+| GET /ingestion/refresh | List recent manual refresh jobs | Implemented public read-only |
+| POST /ingestion/refresh | Queue a manual refresh of allowlisted official providers | Implemented public trigger with abuse limits; optional `rescue_operator` token records operator audit attribution |
+| GET /ingestion/refresh/{job_id} | Read one refresh job's provider progress and totals | Implemented public read-only |
 | GET /satellite/provider | Read satellite catalog capability without credentials | Implemented local public read-only |
 | POST /satellite/aois | Register an analysis AOI | Implemented; verifier or rescue-operator token required |
 | GET /satellite/aois | List organization AOIs | Implemented; verifier or rescue-operator token required |
@@ -458,14 +458,18 @@ Failure behavior:
 
 The machine-readable schema is `shared/contracts/weather_context.v1.json`.
 
+### Official data sources (`GET /api/v1/sources`)
+
+`GET /api/v1/sources` lists registered external disaster feed providers (`gdacs`, `eonet`, `usgs`) with registry metadata, timestamps, ingested record counters, error categories, and normalized availability status (`healthy`, `degraded`, `unavailable`, `disabled`, `unknown`). Each record includes `freshness` (`current`, `stale`, `unknown`), `status`, `last_received_records`, `last_accepted_records`, `last_inserted_records` (present when `last_accepted_records`, `last_updated_records`, and `last_duplicate_records` are recorded), `last_updated_records`, `last_duplicate_records`, `last_rejected_records`, and `last_error_category`. Machine-readable contract: `shared/contracts/source_registry.v1.json`.
+
 ### Manual official-source refresh
 
-Four endpoints expose an explicit, operator-triggered refresh of the Phase 1B provider adapters (GDACS, NASA EONET, USGS). They require a `rescue_operator` bearer token, perform no scheduled or automatic ingestion, and accept only code-registered provider identifiers. No URL, command, adapter module, feed configuration, credential, or user-supplied code is accepted. Anonymous requests receive `401`; authenticated non-operator roles (`citizen`, `verifier`) receive `403`. Every accepted trigger writes an audit event recording the actor, requested providers, job identifier, and final outcome.
+Four endpoints expose an explicit manual refresh of the Phase 1B provider adapters (GDACS, NASA EONET, USGS). All four Data Sources endpoints are publicly accessible so the Main Dashboard can display provider health, inspect active/recent runs, and trigger a bounded manual refresh without requiring operator sign-in. They perform no scheduled or automatic ingestion and accept only code-registered provider identifiers (`gdacs`, `eonet`, `usgs`). No URL, command, adapter module, feed configuration, credential, or user-supplied code is accepted. An optional bearer token, when supplied, must still be a valid `rescue_operator` session (`401`/`403` otherwise); accepted triggers write a sanitized audit event recording `access_scope` (`"public"` or `"authenticated"`), actor metadata when authenticated, requested providers, job identifier, and final outcome.
 
-- **POST /api/v1/ingestion/refresh** — optional body `{"providers": ["gdacs"]}`. Omitting the body or sending `{}` refreshes every registered provider. Unknown, duplicated, or empty identifiers return `422`; extra fields are rejected. Returns **202** immediately with the queued job and never waits for provider feeds. The work runs on a single in-process worker, one provider at a time, through `IngestionService`, so content hashing, idempotency, deduplication, and provider isolation keep their Phase 1B behavior.
+- **POST /api/v1/ingestion/refresh** — optional JSON body `{"providers": ["gdacs"]}` capped at 4,096 bytes (`413` if exceeded). Omitting the body or sending `{}` refreshes every registered provider. Unknown, duplicated, oversized (`>3` items), or empty provider lists return `422`; extra fields are rejected. Returns **202** immediately with the queued job and never waits for provider feeds. The work runs in a background worker sequentially across requested providers through `IngestionService` (with batch duplicate/update optimization, content hashing, idempotency, cross-provider similarity flagging, and provider failure isolation).
 - **GET /api/v1/ingestion/refresh/{job_id}** — poll one job. Unknown IDs return `404`.
 - **GET /api/v1/ingestion/refresh** — list jobs, newest first; `limit` 1–100 and `offset` 0–10000.
-- **GET /api/v1/ingestion/refresh/status** — cheap pre-flight returning `mode: "manual"`, `allowed_providers`, `active_job`, `latest_job`, and cooldown fields. It never creates a job.
+- **GET /api/v1/ingestion/refresh/status** — cheap pre-flight returning `mode: "manual"`, `allowed_providers`, `active_job`, `latest_job`, `cooldown_active`, `cooldown_retry_after_seconds`, and `cooldown_until`. It never creates a job.
 
 Job status is `queued`, `running`, `succeeded`, `partial`, `failed`, or `interrupted`. A job is `succeeded` only when every requested provider succeeded. `partial` means at least one provider failed or partially succeeded while at least one produced a usable result. `failed` means no provider produced a usable result, including a worker that stopped before every provider reached a terminal state. `interrupted` means a server restart closed the job; unfinished providers are marked failed and the job is not resumed.
 
@@ -522,16 +526,17 @@ Additional error behavior:
 | Status | `error.code` | Meaning |
 | --- | --- | --- |
 | 409 | `refresh_in_progress` | Another job is queued or running; `details` may carry its `job_id`. |
-| 429 | `refresh_cooldown` | Post-run cooldown (default 30 s); includes `Retry-After`. |
-| 429 | `rate_limited` | More than the refresh trigger bucket (default 6 per 60 s); includes `Retry-After`. |
+| 413 | `request_too_large` | Trigger payload exceeds `RESQNET_REFRESH_BODY_MAX_BYTES` (default 4,096 bytes). |
+| 429 | `refresh_cooldown` | Post-run cooldown (`RESQNET_REFRESH_COOLDOWN_SECONDS`, default 30 s); includes `Retry-After`. |
+| 429 | `rate_limited` | Per-client trigger bucket (`RESQNET_RATE_LIMIT_REFRESH_REQUESTS`, default 3 per 60 s), read bucket (`RESQNET_RATE_LIMIT_REFRESH_READ_REQUESTS`, default 60 per 60 s), or DB-backed global rolling trigger cap (`RESQNET_REFRESH_GLOBAL_MAX_REQUESTS`, default 10 per `900 s`); includes `Retry-After`. |
 | 422 | `validation_error` | Invalid provider list, extra fields, or malformed job ID. |
 | 503 | `refresh_unavailable` | The job table is missing or the service is not configured. |
 
-Single-flight is enforced by the database, not only by the process. `GET /status` returns `cooldown_active`, `cooldown_retry_after_seconds`, and `cooldown_until`; the cooldown is global because one worker serves all providers. Coping with `interrupted` requires a new explicit refresh. There is no automatic retry, cron, or polling loop.
+Single-flight (`active_key = "global"`) and the global rolling trigger window are enforced by the database, not only by the process. `GET /status` returns `cooldown_active`, `cooldown_retry_after_seconds`, and `cooldown_until`; cooldown is global across all providers. Handling `interrupted` requires a new explicit refresh. There is no automatic retry, cron, or polling loop. GDACS fetches its official public REST GeoJSON feed (`events4app`) with RSS 2.0 XML parser compatibility and explicitly marks HTML/anti-bot interstitial responses as `unavailable` rather than malformed XML.
 
 Response payloads contain no provider feed URLs, response bodies, headers, client addresses, credentials, or stack traces. A provider `error_detail` is a bounded, sanitized sentence. Job rows persist operational metadata only.
 
-The local trigger is unauthenticated, matching the public demo surface. CORS is not authentication. Rate limits, cooldown, allowlist, single-flight, and bounded timeouts reduce abuse but are in-process except for the database uniqueness guard. A production deployment needs operator authentication, authorization, audit, network restriction, and shared rate limiting.
+Per-client middleware buckets (`rate_limit_refresh_requests` and `rate_limit_refresh_read_requests`) remain process-local and proxy-client-IP-bound unless trusted proxy headers are terminated upstream, whereas database single-flight, post-run cooldown, and the DB-backed global rolling window coordinate across processes sharing the database. Protected operational actions (citizen incident verification, review queues, rescue tasks, alert workflows, and analyst satellite workflows) remain strictly authenticated and role-enforced.
 
 ### Satellite intelligence foundation (Phase 2A)
 

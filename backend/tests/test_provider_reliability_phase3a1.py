@@ -538,3 +538,49 @@ def test_ingestion_does_not_add_or_reclassify_public_incidents(client) -> None:
     assert Counter(
         incident["data_classification"] for incident in after
     ) == Counter(incident["data_classification"] for incident in before)
+
+
+def test_batch_ingestion_minimizes_sql_queries_for_inserts_and_duplicates(
+    client,
+) -> None:
+    from sqlalchemy import event as sa_event
+
+    database = client.app.state.database
+    eonet_items = [
+        eonet_event(
+            event_id=f"EONET_BATCH_{idx}",
+            title=f"Event #{idx}",
+            geometry=[
+                {
+                    "type": "Point",
+                    "coordinates": [10.0 + (idx % 50) * 0.2, 20.0 + (idx // 50) * 0.2],
+                    "date": iso_timestamp(NOW - timedelta(minutes=idx % 30)),
+                }
+            ],
+        )
+        for idx in range(200)
+    ]
+    service = build_service(database, eonet=eonet_document(eonet_items))
+
+    query_count = 0
+
+    def count_queries(*_args, **_kwargs) -> None:
+        nonlocal query_count
+        query_count += 1
+
+    sa_event.listen(database.engine, "before_cursor_execute", count_queries)
+    try:
+        query_count = 0
+        first = service.run("eonet")
+        first_queries = query_count
+
+        query_count = 0
+        second = service.run("eonet")
+        second_queries = query_count
+    finally:
+        sa_event.remove(database.engine, "before_cursor_execute", count_queries)
+
+    assert (first.inserted, first.duplicates, first.rejected) == (200, 0, 0)
+    assert (second.inserted, second.duplicates, second.rejected) == (0, 200, 0)
+    assert first_queries <= 25
+    assert second_queries <= 15

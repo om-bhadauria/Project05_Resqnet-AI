@@ -40,6 +40,7 @@ from app.ingestion.refresh import (
     RefreshCooldownError,
     RefreshConflictError,
     RefreshJobNotFoundError,
+    RefreshRateLimitError,
     RefreshService,
     RefreshStorageUnavailableError,
 )
@@ -292,6 +293,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ingestion_factory=build_ingestion_service,
         provider_ids=PROVIDER_IDS,
         cooldown_seconds=app_settings.refresh_cooldown_seconds,
+        global_window_seconds=app_settings.refresh_global_window_seconds,
+        global_max_requests=app_settings.refresh_global_max_requests,
     )
 
     # Added first so they end up inside CORS and request-id in the final stack:
@@ -301,6 +304,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestBodyLimitMiddleware,
         max_bytes=app_settings.max_request_bytes,
         upload_max_bytes=app_settings.incident_evidence_max_bytes,
+        refresh_max_bytes=app_settings.refresh_body_max_bytes,
     )
     app.add_middleware(StructuredServerErrorMiddleware, logger=logger)
 
@@ -383,6 +387,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             429,
             "refresh_cooldown",
             "A refresh completed recently. Please wait before retrying.",
+            details=[
+                {
+                    "field": "retry_after_seconds",
+                    "reason": str(exc.retry_after_seconds),
+                }
+            ],
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    @app.exception_handler(RefreshRateLimitError)
+    async def refresh_rate_limit_handler(
+        request: Request,
+        exc: RefreshRateLimitError,
+    ) -> JSONResponse:
+        return _error_response(
+            request,
+            429,
+            "rate_limited",
+            "Too many refresh requests. Please retry after the indicated delay.",
             details=[
                 {
                     "field": "retry_after_seconds",

@@ -150,17 +150,6 @@ export default function Header({
           <span className="rq-badge rq-badge--showcase" title="Backend is disabled for this build.">
             {OFFLINE_SHORT_LABEL}
           </span>
-        ) : !operatorSignedIn ? (
-          <a
-            className="rq-operator-entry"
-            href={toHref(operatorHref)}
-            title="Operator access — sign in to refresh provider feeds"
-            aria-label="Operator access"
-            aria-current={operatorActive ? "page" : undefined}
-          >
-            <Icon name="key" size={14} />
-            <span>Operator</span>
-          </a>
         ) : (
           <>
             <button
@@ -179,15 +168,25 @@ export default function Header({
               <span aria-live="polite">{refreshLabel}</span>
             </button>
             <a
-              className="rq-operator-entry rq-operator-entry--signed-in"
+              className={
+                operatorSignedIn
+                  ? "rq-operator-entry rq-operator-entry--signed-in"
+                  : "rq-operator-entry"
+              }
               href={toHref(operatorHref)}
-              title={`Operator session active${operatorEmail ? ` · ${operatorEmail}` : ""}. Manage or end the session.`}
-              aria-label="Operator session"
+              title={
+                operatorSignedIn
+                  ? `Operator session active${operatorEmail ? ` · ${operatorEmail}` : ""}. Manage or end the session.`
+                  : "Operator access — sign in for protected verification and coordination actions"
+              }
+              aria-label={operatorSignedIn ? "Operator session" : "Operator access"}
               aria-current={operatorActive ? "page" : undefined}
             >
               <Icon name="key" size={14} />
               <span>Operator</span>
-              <span className="rq-operator-entry-dot" aria-hidden="true" />
+              {operatorSignedIn ? (
+                <span className="rq-operator-entry-dot" aria-hidden="true" />
+              ) : null}
             </a>
           </>
         )}

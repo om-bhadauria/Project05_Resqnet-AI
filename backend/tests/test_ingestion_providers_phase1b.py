@@ -162,6 +162,117 @@ def test_gdacs_respects_record_limit() -> None:
     assert batch.received == 2
 
 
+def test_gdacs_geojson_rest_feed_parses_events_and_rejections() -> None:
+    import json
+    from app.ingestion.http import HttpResponse
+
+    payload = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [124.1377, -8.7882]},
+                "properties": {
+                    "eventtype": "EQ",
+                    "eventid": 1581333,
+                    "episodeid": 1,
+                    "name": "Earthquake in Indonesia",
+                    "description": "Magnitude 4.6 earthquake.",
+                    "country": "Indonesia",
+                    "iso3": "IDN",
+                    "alertlevel": "Green",
+                    "alertscore": 1,
+                    "iscurrent": "true",
+                    "fromdate": "2026-12-06T13:50:44",
+                    "todate": "2026-12-06T14:50:44",
+                    "datemodified": "2026-12-06T15:16:28",
+                    "url": {
+                        "report": "https://www.gdacs.org/report.aspx?eventid=1581333&episodeid=1&eventtype=EQ"
+                    },
+                    "severitydata": {
+                        "severity": 4.6,
+                        "severitytext": "Magnitude 4.6M",
+                        "severityunit": "M",
+                    },
+                },
+            },
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [124.1377, -8.7882]},
+                "properties": {"eventtype": "EQ", "eventid": 1581333},
+            },
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [500.0, 99.0]},
+                "properties": {"eventtype": "FL", "eventid": 99001, "name": "Invalid coord flood"},
+            },
+            {
+                "type": "Feature",
+                "geometry": None,
+                "properties": {},
+            },
+        ],
+    }
+    adapter = GdacsAdapter(feed_url=GDACS_URL)
+    batch = adapter.parse(
+        HttpResponse(
+            url=GDACS_URL,
+            status_code=200,
+            content=json.dumps(payload).encode("utf-8"),
+            headers={"content-type": "application/json; charset=utf-8"},
+            retrieved_at=NOW,
+        )
+    )
+    assert batch.received == 4
+    assert len(batch.events) == 2
+    assert [r.category for r in batch.rejections] == [
+        "duplicate_in_payload",
+        "missing_identifier",
+    ]
+    eq = batch.events[0]
+    assert eq.external_event_id == "EQ1581333"
+    assert eq.hazard == "earthquake"
+    assert (eq.latitude, eq.longitude) == (-8.7882, 124.1377)
+    assert eq.occurrence_at == datetime(2026, 12, 6, 13, 50, 44, tzinfo=timezone.utc)
+    assert eq.source_updated_at == datetime(2026, 12, 6, 15, 16, 28, tzinfo=timezone.utc)
+    assert eq.source_severity == "Green"
+    assert eq.source_status == "current"
+
+    bad_coord = batch.events[1]
+    assert bad_coord.latitude is None
+    assert bad_coord.longitude is None
+    assert bad_coord.attributes["coordinates_rejected"] is True
+
+
+def test_gdacs_geojson_malformed_and_html_challenge_fail_honestly() -> None:
+    from app.ingestion.http import HttpResponse
+
+    adapter = GdacsAdapter(feed_url=GDACS_URL)
+    with pytest.raises(ProviderParseError) as malformed:
+        adapter.parse(
+            HttpResponse(
+                url=GDACS_URL,
+                status_code=200,
+                content=b"{not valid json",
+                headers={"content-type": "application/json"},
+                retrieved_at=NOW,
+            )
+        )
+    assert malformed.value.category is SourceErrorCategory.invalid_response
+
+    with pytest.raises(ProviderParseError) as challenge:
+        adapter.parse(
+            HttpResponse(
+                url=GDACS_URL,
+                status_code=200,
+                content=b"<!DOCTYPE html><html><head><script>challenge();</script></head></html>",
+                headers={"content-type": "text/html"},
+                retrieved_at=NOW,
+            )
+        )
+    assert challenge.value.category is SourceErrorCategory.unavailable
+
+
 # --------------------------------------------------------------------------
 # NASA EONET
 # --------------------------------------------------------------------------

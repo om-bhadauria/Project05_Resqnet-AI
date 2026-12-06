@@ -501,6 +501,7 @@ def test_api_empty_body_refreshes_all_and_rejects_arbitrary_input(tmp_path: Path
             eonet=eonet_document([]),
             usgs=usgs_collection([]),
         ),
+        rate_limit=10,
     )
     with client:
         headers = _operator_headers(client)

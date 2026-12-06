@@ -23,10 +23,7 @@ import {
   reconcileRefreshStatus,
   type RefreshUiState,
 } from "../lib/refresh";
-import {
-  OPERATOR_SESSION_EXPIRED_MESSAGE,
-  OPERATOR_SIGN_IN_REQUIRED_MESSAGE,
-} from "../lib/operatorSession";
+import { OPERATOR_SESSION_EXPIRED_MESSAGE } from "../lib/operatorSession";
 import { useOperatorSession } from "./OperatorSessionContext";
 import {
   deriveConnectionMode,
@@ -134,7 +131,6 @@ export function AppDataProvider({
   const operator = useOperatorSession();
   const getOperatorToken = operator.getToken;
   const expireOperator = operator.expire;
-  const operatorSignedIn = operator.session !== null;
 
   const [connection, setConnection] = useState<ConnectionMode>(
     showcaseRequested || unconfigured ? "offline" : "checking",
@@ -231,8 +227,9 @@ export function AppDataProvider({
   );
 
   /**
-   * Refresh state is operator-scoped. Anonymous visitors never call the
-   * protected status endpoint, so a public page load produces no 401 noise.
+   * Synchronize non-sensitive public refresh status and history cleanly.
+   * Works without operator authentication so any visitor on Data Sources can
+   * view provider progress, active state, cooldown, and history.
    */
   const syncRefreshStatus = useCallback(
     async (signal?: AbortSignal) => {
@@ -243,22 +240,10 @@ export function AppDataProvider({
         setRefreshHistory([]);
         return;
       }
-      const token = getOperatorToken();
-      if (!token) {
-        setRefreshStatus(null);
-        setRefreshJob(null);
-        setRefreshJobActive(false);
-        setRefreshJobIsHistorical(false);
-        setRefreshHistory([]);
-        setRefreshCooldownSeconds(0);
-        refreshUiStateRef.current.sessionJobId = null;
-        timedOutJobIdRef.current = null;
-        return;
-      }
       try {
         const envelope = await client.get<Envelope<RefreshStatusData>>(
           "ingestion/refresh/status",
-          { signal, token },
+          { signal },
         );
         if (signal?.aborted || seq !== statusSyncSeqRef.current) {
           return;
@@ -267,7 +252,7 @@ export function AppDataProvider({
         try {
           const historyEnvelope = await client.getList<RefreshJob>(
             "ingestion/refresh",
-            { query: { limit: 6 }, signal, token },
+            { query: { limit: 6 }, signal },
           );
           historyJobs = historyEnvelope.data;
         } catch (historyError) {
@@ -284,18 +269,12 @@ export function AppDataProvider({
           return;
         }
         setRefreshStatus(null);
-        if (error instanceof ApiError && error.status === 401) {
-          expireOperator(OPERATOR_SESSION_EXPIRED_MESSAGE);
-          return;
-        }
         applyRefreshStatus(null, { failed: true });
       }
     },
     [
       applyRefreshStatus,
       client,
-      expireOperator,
-      getOperatorToken,
       showcaseRequested,
     ],
   );
@@ -472,40 +451,13 @@ export function AppDataProvider({
       if (providers && providers.length === 0) {
         return;
       }
-      if (!getOperatorToken()) {
-        setRefreshError(OPERATOR_SIGN_IN_REQUIRED_MESSAGE);
-        return;
-      }
       timedOutJobIdRef.current = null;
       void refreshController.start(providers);
     },
-    [getOperatorToken, refreshController],
+    [refreshController],
   );
 
   const clearRefreshError = useCallback(() => setRefreshError(null), []);
-
-  const wasOperatorSignedIn = useRef(operatorSignedIn);
-  useEffect(() => {
-    if (wasOperatorSignedIn.current && !operatorSignedIn) {
-      refreshControllerRef.current?.cancel();
-      setRefreshStatus(null);
-      setRefreshJob(null);
-      setRefreshJobActive(false);
-      setRefreshJobIsHistorical(false);
-      setRefreshHistory([]);
-      setRefreshCooldownSeconds(0);
-      setRefreshError(null);
-      refreshUiStateRef.current.sessionJobId = null;
-      timedOutJobIdRef.current = null;
-    }
-    wasOperatorSignedIn.current = operatorSignedIn;
-  }, [operatorSignedIn]);
-
-  useEffect(() => {
-    if (operatorSignedIn) {
-      void syncRefreshStatus();
-    }
-  }, [operatorSignedIn, syncRefreshStatus]);
 
   useEffect(() => {
     if (refreshCooldownSeconds <= 0) {

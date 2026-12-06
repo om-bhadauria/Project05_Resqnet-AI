@@ -185,11 +185,13 @@ export interface DataSource {
   last_ingestion_attempted_at: string | null;
   last_received_records: number | null;
   last_accepted_records: number | null;
+  last_inserted_records?: number | null;
   last_rejected_records: number | null;
   last_updated_records: number | null;
   last_duplicate_records: number | null;
   last_error_category: string | null;
   freshness: string;
+  status?: "healthy" | "degraded" | "unavailable" | "disabled" | "unknown";
 }
 
 export interface RefreshProviderResult {

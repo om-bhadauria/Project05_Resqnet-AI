@@ -195,8 +195,8 @@ export function OfficialEventPanel({
               <li key={source.id}>
                 <div className="provider-health-heading">
                   <strong>{source.name}</strong>
-                  <span className={"freshness-chip " + source.freshness}>
-                    {displayLabel(source.freshness)}
+                  <span className={"freshness-chip " + (source.status ?? source.freshness)}>
+                    {displayLabel(source.status ?? source.freshness)}
                   </span>
                 </div>
                 <span className="provider-health-meta">

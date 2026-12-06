@@ -16,18 +16,31 @@ Failure isolation rules:
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 import json
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import Database, TransactionCommitError, commit_or_raise
-from app.core.models import DataSourceModel
-from app.events.repository import upsert_event
+from app.core.models import (
+    DataSourceModel,
+    DisasterEventModel,
+    EventSourceRecordModel,
+)
+from app.core.timeutil import ensure_utc
+from app.events.dedupe import (
+    DUPLICATE_MAX_TIME_DELTA,
+    load_duplicate_candidate_pool,
+)
+from app.events.repository import (
+    apply_existing_event_update,
+    build_new_event_models,
+    upsert_event,
+)
 from app.events.schemas import EventCreate, SourceRecordInput
 from app.ingestion.adapter import ProviderAdapter
 from app.ingestion.errors import ProviderConfigurationError, ProviderError
@@ -187,34 +200,53 @@ class IngestionService:
 
         try:
             with self._database.session() as session:
-                _ensure_source(session, adapter.metadata)
-                for event in batch.events:
-                    try:
-                        outcome = self._persist_record(
-                            session,
-                            event,
-                            adapter.metadata,
-                            response.retrieved_at,
-                        )
-                    except SQLAlchemyError:
-                        storage_error = True
-                        rejected += 1
-                        rejected_details.append(
-                            _rejection(event, "record could not be persisted")
-                        )
-                        continue
-                    except Exception:
-                        rejected += 1
-                        rejected_details.append(
-                            _rejection(event, "record could not be persisted")
-                        )
-                        continue
-                    if outcome.created:
-                        inserted += 1
-                    elif outcome.updated:
-                        updated += 1
-                    else:
-                        duplicates += 1
+                source_model = _ensure_source(session, adapter.metadata)
+                session.flush()
+                if _persist_event is _DEFAULT_PERSIST_EVENT and upsert_event is _DEFAULT_UPSERT_EVENT:
+                    (
+                        inserted,
+                        updated,
+                        duplicates,
+                        batch_rejected,
+                        batch_rejection_details,
+                        storage_error,
+                    ) = self._persist_batch_fast(
+                        session,
+                        batch.events,
+                        source_model=source_model,
+                        metadata=adapter.metadata,
+                        retrieved_at=response.retrieved_at,
+                    )
+                    rejected += batch_rejected
+                    rejected_details.extend(batch_rejection_details)
+                else:
+                    for event in batch.events:
+                        try:
+                            outcome = self._persist_record(
+                                session,
+                                event,
+                                adapter.metadata,
+                                response.retrieved_at,
+                            )
+                        except SQLAlchemyError:
+                            storage_error = True
+                            rejected += 1
+                            rejected_details.append(
+                                _rejection(event, "record could not be persisted")
+                            )
+                            continue
+                        except Exception:
+                            rejected += 1
+                            rejected_details.append(
+                                _rejection(event, "record could not be persisted")
+                            )
+                            continue
+                        if outcome.created:
+                            inserted += 1
+                        elif outcome.updated:
+                            updated += 1
+                        else:
+                            duplicates += 1
 
                 accepted = inserted + updated + duplicates
                 usable = batch.received == 0 or accepted > 0
@@ -327,6 +359,233 @@ class IngestionService:
                     self._now(),
                 )
 
+    def _fallback_persist_items(
+        self,
+        session,
+        items: Sequence[tuple[NormalizedEvent, EventCreate]],
+        metadata: ProviderMetadata,
+        retrieved_at: datetime,
+    ) -> tuple[int, int, int, int, list[object], bool]:
+        inserted = 0
+        updated = 0
+        duplicates = 0
+        rejected = 0
+        details: list[object] = []
+        storage_error = False
+        for event, _ in items:
+            try:
+                outcome = self._persist_record(
+                    session,
+                    event,
+                    metadata,
+                    retrieved_at,
+                )
+            except SQLAlchemyError:
+                storage_error = True
+                rejected += 1
+                details.append(_rejection(event, "record could not be persisted"))
+            except Exception:
+                rejected += 1
+                details.append(_rejection(event, "record could not be persisted"))
+            else:
+                if outcome.created:
+                    inserted += 1
+                elif outcome.updated:
+                    updated += 1
+                else:
+                    duplicates += 1
+        return inserted, updated, duplicates, rejected, details, storage_error
+
+    def _persist_batch_fast(
+        self,
+        session,
+        events: Sequence[NormalizedEvent],
+        *,
+        source_model: DataSourceModel,
+        metadata: ProviderMetadata,
+        retrieved_at: datetime,
+    ) -> tuple[int, int, int, int, list[object], bool]:
+        """Batch-prefetch existing rows and dedupe candidates to avoid N+1 RTTs."""
+
+        moment = self._now()
+        inserted = 0
+        updated = 0
+        duplicates = 0
+        rejected = 0
+        rejected_details: list[object] = []
+        storage_error = False
+
+        valid_items: list[tuple[NormalizedEvent, EventCreate]] = []
+        for event in events:
+            try:
+                payload = _build_event_payload(event, metadata, retrieved_at)
+            except Exception:
+                rejected += 1
+                rejected_details.append(_rejection(event, "record could not be persisted"))
+                continue
+            valid_items.append((event, payload))
+
+        if not valid_items:
+            return 0, 0, 0, rejected, rejected_details, False
+
+        existing_map: dict[str, tuple[EventSourceRecordModel, DisasterEventModel]] = {}
+        ext_ids = [payload.source.external_event_id for _, payload in valid_items]
+        for start_idx in range(0, len(ext_ids), 500):
+            chunk_ids = ext_ids[start_idx : start_idx + 500]
+            rows = session.execute(
+                select(EventSourceRecordModel, DisasterEventModel)
+                .join(
+                    DisasterEventModel,
+                    DisasterEventModel.id == EventSourceRecordModel.event_id,
+                )
+                .where(
+                    EventSourceRecordModel.source_id == metadata.provider_id,
+                    EventSourceRecordModel.external_event_id.in_(chunk_ids),
+                )
+            ).all()
+            for record_row, event_row in rows:
+                existing_map[record_row.external_event_id] = (record_row, event_row)
+
+        fast_touch_ids: list[str] = []
+        existing_updates: list[
+            tuple[NormalizedEvent, EventCreate, EventSourceRecordModel, DisasterEventModel]
+        ] = []
+        new_items: list[tuple[NormalizedEvent, EventCreate]] = []
+
+        for event, payload in valid_items:
+            pair = existing_map.get(payload.source.external_event_id)
+            if pair is None:
+                new_items.append((event, payload))
+                continue
+            rec, evt = pair
+            same_hash = (
+                payload.source.raw_payload_hash is not None
+                and rec.raw_payload_hash is not None
+                and payload.source.raw_payload_hash == rec.raw_payload_hash
+            )
+            same_links = (
+                (payload.source.source_url is None or payload.source.source_url == rec.source_url)
+                and (
+                    payload.source.raw_reference is None
+                    or payload.source.raw_reference == rec.raw_reference
+                )
+            )
+            if same_hash and same_links:
+                fast_touch_ids.append(rec.id)
+            else:
+                existing_updates.append((event, payload, rec, evt))
+
+        if fast_touch_ids:
+            for start_idx in range(0, len(fast_touch_ids), 500):
+                chunk_record_ids = fast_touch_ids[start_idx : start_idx + 500]
+                session.execute(
+                    update(EventSourceRecordModel)
+                    .where(EventSourceRecordModel.id.in_(chunk_record_ids))
+                    .values(retrieved_at=retrieved_at, ingested_at=moment)
+                    .execution_options(synchronize_session=False)
+                )
+            duplicates += len(fast_touch_ids)
+
+        for start_idx in range(0, len(existing_updates), 100):
+            chunk = existing_updates[start_idx : start_idx + 100]
+            chunk_updated = 0
+            chunk_dupes = 0
+            try:
+                with session.begin_nested():
+                    for _, payload, rec, evt in chunk:
+                        if apply_existing_event_update(rec, evt, payload, moment):
+                            chunk_updated += 1
+                        else:
+                            chunk_dupes += 1
+                    session.flush()
+            except SQLAlchemyError:
+                (
+                    fb_ins,
+                    fb_upd,
+                    fb_dup,
+                    fb_rej,
+                    fb_det,
+                    fb_err,
+                ) = self._fallback_persist_items(
+                    session,
+                    [(event, payload) for event, payload, _, _ in chunk],
+                    metadata,
+                    retrieved_at,
+                )
+                inserted += fb_ins
+                updated += fb_upd
+                duplicates += fb_dup
+                rejected += fb_rej
+                rejected_details.extend(fb_det)
+                storage_error = storage_error or fb_err
+            else:
+                updated += chunk_updated
+                duplicates += chunk_dupes
+
+        if new_items:
+            comparable = [
+                payload
+                for _, payload in new_items
+                if (
+                    payload.occurrence_at is not None
+                    and payload.latitude is not None
+                    and payload.longitude is not None
+                )
+            ]
+            duplicate_pool = None
+            if comparable:
+                occ_times = [ensure_utc(payload.occurrence_at) for payload in comparable]
+                duplicate_pool = load_duplicate_candidate_pool(
+                    session,
+                    hazard_categories={payload.hazard for payload in comparable},
+                    window_start=min(occ_times) - DUPLICATE_MAX_TIME_DELTA,
+                    window_end=max(occ_times) + DUPLICATE_MAX_TIME_DELTA,
+                    exclude_source_id=metadata.provider_id,
+                )
+
+            for start_idx in range(0, len(new_items), 100):
+                chunk = new_items[start_idx : start_idx + 100]
+                try:
+                    with session.begin_nested():
+                        event_models = []
+                        record_models = []
+                        for _, payload in chunk:
+                            event_model, record_model = build_new_event_models(
+                                payload,
+                                source=source_model,
+                                moment=moment,
+                                duplicate_pool=duplicate_pool,
+                            )
+                            event_models.append(event_model)
+                            record_models.append(record_model)
+                        session.add_all(event_models)
+                        session.add_all(record_models)
+                        session.flush()
+                except SQLAlchemyError:
+                    (
+                        fb_ins,
+                        fb_upd,
+                        fb_dup,
+                        fb_rej,
+                        fb_det,
+                        fb_err,
+                    ) = self._fallback_persist_items(
+                        session,
+                        chunk,
+                        metadata,
+                        retrieved_at,
+                    )
+                    inserted += fb_ins
+                    updated += fb_upd
+                    duplicates += fb_dup
+                    rejected += fb_rej
+                    rejected_details.extend(fb_det)
+                    storage_error = storage_error or fb_err
+                else:
+                    inserted += len(chunk)
+
+        return inserted, updated, duplicates, rejected, rejected_details, storage_error
+
     def _record_failure(
         self,
         adapter: ProviderAdapter,
@@ -427,13 +686,11 @@ def _ensure_source(session, metadata: ProviderMetadata) -> DataSourceModel:
     return existing
 
 
-def _persist_event(
-    session,
+def _build_event_payload(
     event: NormalizedEvent,
     metadata: ProviderMetadata,
     retrieved_at: datetime,
-    now: datetime,
-):
+) -> EventCreate:
     source = SourceRecordInput(
         source_id=metadata.provider_id,
         external_event_id=event.external_event_id,
@@ -447,7 +704,7 @@ def _persist_event(
         raw_payload_hash=_event_hash(event),
         attributes=event.attributes or None,
     )
-    payload = EventCreate(
+    return EventCreate(
         hazard=event.hazard,
         title=event.title,
         description=event.description,
@@ -459,7 +716,21 @@ def _persist_event(
         last_updated_at=event.source_updated_at or retrieved_at,
         source=source,
     )
+
+
+def _persist_event(
+    session,
+    event: NormalizedEvent,
+    metadata: ProviderMetadata,
+    retrieved_at: datetime,
+    now: datetime,
+):
+    payload = _build_event_payload(event, metadata, retrieved_at)
     return upsert_event(session, payload, now=now)
+
+
+_DEFAULT_PERSIST_EVENT = _persist_event
+_DEFAULT_UPSERT_EVENT = upsert_event
 
 
 def _event_hash(event: NormalizedEvent) -> str:

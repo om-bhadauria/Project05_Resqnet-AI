@@ -41,7 +41,7 @@ class RefreshRequest(BaseModel):
     providers: (
         Annotated[
             list[Annotated[str, Field(min_length=1, max_length=32)]],
-            Field(max_length=10),
+            Field(max_length=3),
         ]
         | None
     ) = None

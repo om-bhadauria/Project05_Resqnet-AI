@@ -579,3 +579,62 @@ test("primary provenance prefers the marked primary record", () => {
 test("fixture timestamps stay relative to the fixed test clock", () => {
   assert.ok(NOW > Date.parse("2026-10-30T06:30:00Z"));
 });
+
+test("resolveSourceStatus distinguishes healthy, degraded, unavailable, disabled, and unknown", () => {
+  assert.equal(
+    viewModel.resolveSourceStatus(
+      makeDataSource({
+        enabled: true,
+        status: undefined,
+        freshness: "current",
+        last_error_category: null,
+        last_rejected_records: 0,
+      }),
+    ),
+    "healthy",
+  );
+  assert.equal(
+    viewModel.resolveSourceStatus(
+      makeDataSource({
+        enabled: false,
+        status: "disabled",
+      }),
+    ),
+    "disabled",
+  );
+  assert.equal(
+    viewModel.resolveSourceStatus(
+      makeDataSource({
+        enabled: true,
+        status: undefined,
+        freshness: "unavailable",
+        last_successful_update_at: null,
+        last_error_category: "unavailable",
+      }),
+    ),
+    "unavailable",
+  );
+  assert.equal(
+    viewModel.resolveSourceStatus(
+      makeDataSource({
+        enabled: true,
+        status: undefined,
+        freshness: "stale",
+        last_rejected_records: 0,
+      }),
+    ),
+    "degraded",
+  );
+  assert.equal(
+    viewModel.resolveSourceStatus(
+      makeDataSource({
+        enabled: true,
+        status: undefined,
+        freshness: "unknown",
+        last_successful_update_at: null,
+        last_error_category: null,
+      }),
+    ),
+    "unknown",
+  );
+});

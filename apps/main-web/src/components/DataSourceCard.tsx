@@ -7,8 +7,8 @@ import type {
   DataSourceRecord,
   RefreshProviderProgress,
 } from "../lib/types";
-import { insertedRecords } from "../lib/viewModel";
-import { FreshnessBadge, HazardChip } from "./Badges";
+import { insertedRecords, resolveSourceStatus } from "../lib/viewModel";
+import { AvailabilityBadge, FreshnessBadge, HazardChip } from "./Badges";
 import Icon from "./Icon";
 
 function counterValue(value: number | null): string {
@@ -39,6 +39,7 @@ export default function DataSourceCard({
   refreshDisabledReason?: string | null;
 }) {
   const inserted = insertedRecords(source);
+  const availability = resolveSourceStatus(source);
   const countersRecorded =
     source.last_accepted_records !== null ||
     source.last_received_records !== null;
@@ -52,6 +53,7 @@ export default function DataSourceCard({
             <span className="rq-badge rq-badge--subtle">
               {displayLabel(source.category)}
             </span>
+            <AvailabilityBadge status={availability} />
             <span
               className="rq-badge rq-badge--subtle"
               title="Whether the server-side ingestion adapters run this provider."

@@ -13,6 +13,7 @@ import type {
   EventFreshness,
   EventSourceRecord,
   HazardDefinition,
+  SourceAvailabilityStatus,
 } from "./types";
 
 export const EVENTS_PAGE_SIZE = 12;
@@ -576,12 +577,40 @@ export function summarizeMapScope(
   };
 }
 
+export function resolveSourceStatus(
+  source: DataSourceRecord,
+): SourceAvailabilityStatus {
+  if (source.status) {
+    return source.status;
+  }
+  if (!source.enabled) {
+    return "disabled";
+  }
+  if (source.last_error_category && !source.last_successful_update_at) {
+    return "unavailable";
+  }
+  if (!source.last_successful_update_at) {
+    return "unknown";
+  }
+  if (
+    source.last_error_category !== null ||
+    (source.last_rejected_records !== null && source.last_rejected_records > 0) ||
+    source.freshness === "stale"
+  ) {
+    return "degraded";
+  }
+  return "healthy";
+}
+
 /**
  * Records inserted by the last ingestion, derived from the documented
  * counter contract `accepted = inserted + updated + duplicates`. Returns
  * `null` rather than guessing when the provider does not report all counters.
  */
 export function insertedRecords(source: DataSourceRecord): number | null {
+  if (typeof source.last_inserted_records === "number") {
+    return source.last_inserted_records;
+  }
   if (
     source.last_accepted_records === null ||
     source.last_updated_records === null ||

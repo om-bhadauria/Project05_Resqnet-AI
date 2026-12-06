@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.freshness import EVENT_STALE_AFTER_MINUTES, freshness_from_timestamps
@@ -12,7 +12,12 @@ from app.core.geo import parse_bbox
 from app.core.models import DataSourceModel, DisasterEventModel, EventSourceRecordModel
 from app.core.spatial import build_bounding_box_filter, is_postgis_available
 from app.core.timeutil import ensure_utc, require_timezone
-from app.events.dedupe import find_duplicate_candidates
+from app.events.dedupe import (
+    DUPLICATE_MAX_TIME_DELTA,
+    find_duplicate_candidates,
+    load_duplicate_candidate_pool,
+    match_duplicate_candidates,
+)
 from app.events.schemas import (
     DisasterEventResponse,
     DuplicateInfo,
@@ -242,6 +247,102 @@ def upsert_event(
             moment,
         )
     )
+
+
+def build_new_event_models(
+    payload: EventCreate,
+    *,
+    source: DataSourceModel,
+    moment: datetime,
+    duplicate_pool=None,
+) -> tuple[DisasterEventModel, EventSourceRecordModel]:
+    """Construct ORM rows for a validated new event without issuing extra queries."""
+
+    if payload.verification_status not in _STARTABLE_VERIFICATION:
+        raise ValueError(
+            "New events must start as unverified or unknown; "
+            "verification requires the review workflow."
+        )
+    duplicate = None
+    if duplicate_pool is not None:
+        matches = match_duplicate_candidates(
+            duplicate_pool,
+            hazard_category=payload.hazard,
+            occurrence_at=payload.occurrence_at,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+        )
+        duplicate = matches[0] if matches else None
+
+    event_id = str(uuid4())
+    event = DisasterEventModel(
+        id=event_id,
+        hazard_category=payload.hazard,
+        title=payload.title,
+        description=payload.description,
+        location_label=payload.location_label,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        geometry=payload.geometry,
+        occurrence_at=payload.occurrence_at,
+        first_detected_at=payload.first_detected_at or moment,
+        last_updated_at=(
+            payload.last_updated_at
+            or payload.source.source_updated_at
+            or payload.source.retrieved_at
+            or moment
+        ),
+        verification_status=payload.verification_status.value,
+        duplicate_status=(
+            DuplicateStatus.suspected if duplicate else DuplicateStatus.none
+        ).value,
+        duplicate_of_event_id=duplicate.event_id if duplicate else None,
+        duplicate_reason=duplicate.reason()[:300] if duplicate else None,
+    )
+    source_record = EventSourceRecordModel(
+        id=str(uuid4()),
+        event_id=event_id,
+        source_id=payload.source.source_id,
+        external_event_id=payload.source.external_event_id,
+        source_url=payload.source.source_url,
+        source_severity=payload.source.source_severity,
+        source_status=payload.source.source_status,
+        retrieved_at=payload.source.retrieved_at,
+        source_updated_at=payload.source.source_updated_at,
+        ingested_at=moment,
+        attribution=payload.source.attribution or source.attribution,
+        raw_reference=payload.source.raw_reference,
+        raw_payload_hash=payload.source.raw_payload_hash,
+        source_attributes=payload.source.attributes,
+        is_primary=True,
+    )
+    return event, source_record
+
+
+def apply_existing_event_update(
+    existing: EventSourceRecordModel,
+    event: DisasterEventModel,
+    payload: EventCreate,
+    moment: datetime,
+) -> bool:
+    """Apply in-memory refresh or update to preloaded existing ORM objects.
+
+    Returns True when canonical content changed, False when unchanged duplicate.
+    """
+
+    _refresh_record_metadata(existing, payload, moment)
+    unchanged_hash = (
+        payload.source.raw_payload_hash is not None
+        and existing.raw_payload_hash is not None
+        and payload.source.raw_payload_hash == existing.raw_payload_hash
+    )
+    if not unchanged_hash:
+        _apply_provider_update(event, payload, moment)
+        existing.raw_payload_hash = payload.source.raw_payload_hash
+        if payload.source.attributes is not None:
+            existing.source_attributes = payload.source.attributes
+        return True
+    return False
 
 
 def _refresh_record_metadata(

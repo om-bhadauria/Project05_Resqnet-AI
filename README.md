@@ -8,7 +8,7 @@ This repository contains **Milestone 8: Production Release Candidate (v1.0.0-rc1
 
 | Surface | Role | Live URL |
 | --- | --- | --- |
-| Main Dashboard | Public situation intelligence & operator source health (`apps/main-web`) | [https://resqnet-main-web.vercel.app](https://resqnet-main-web.vercel.app) |
+| Main Dashboard | Public situation intelligence & data source health (`apps/main-web`) | [https://resqnet-main-web.vercel.app](https://resqnet-main-web.vercel.app) |
 | Rescue Dashboard | Authenticated verifier triage & rescue operations console (`apps/rescue-dashboard`) | [https://resqnet-rescue-dashboard.vercel.app](https://resqnet-rescue-dashboard.vercel.app) |
 | Backend API | FastAPI service & OpenAPI/health endpoints (`backend`) | [https://resqnet-api-zei6.onrender.com](https://resqnet-api-zei6.onrender.com) |
 

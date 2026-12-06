@@ -18,6 +18,42 @@ from app.ingestion.models import ProviderAttribute
 
 
 _WHITESPACE = re.compile(r"\s+")
+_HTML_BODY_MARKERS = (
+    b"<head",
+    b"<meta",
+    b"<script",
+    b"<link",
+    b"<style",
+    b"<noscript",
+    b"captcha",
+    b"challenge",
+)
+
+
+def header_value(headers: dict[str, str], name: str) -> str:
+    target = name.lower()
+    for key, value in headers.items():
+        if key.lower() == target:
+            return value
+    return ""
+
+
+def looks_like_html_document(content: bytes, headers: dict[str, str]) -> bool:
+    """Detect HTTP 200 HTML error/challenge pages without rejecting mislabelled XML/JSON feeds."""
+
+    head = content.lstrip(b"\xef\xbb\xbf \t\r\n")[:512].lower()
+    if not head:
+        return False
+    if head.startswith((b"<?xml", b"<rss", b"<feed", b"{", b"[")):
+        return False
+    if head.startswith(b"<!doctype"):
+        return True
+    media_type = header_value(headers, "content-type").split(";", 1)[0].strip().lower()
+    if media_type in {"text/html", "application/xhtml+xml"}:
+        return True
+    if head.startswith(b"<html") and any(marker in head for marker in _HTML_BODY_MARKERS):
+        return True
+    return False
 
 
 def clip_text(value: object, limit: int) -> str | None:

@@ -128,20 +128,17 @@ Global disaster intelligence queries support worldwide bounds without being cons
 - **Duplicate Preservation (HTTP 409):** If an identical report was submitted recently, HTTP 409 response with `duplicateIncidentId` is handled gracefully, preserving the existing server reference without error or data loss.
 - **Photo Evidence Resilience:** If report submission succeeds but photo upload fails, the report status remains `submitted` while photo status transitions to `failed`, allowing independent photo upload retry.
 
-## Manual refresh boundary (Phase 1C.2 Stage 1)
+## Manual refresh boundary (Phase 1 Public Refresh & Provider Reliability)
 
-The website may trigger ingestion only through an explicit operator action. `RefreshService` writes one `refresh_jobs` row, submits one worker task, and runs the requested registered adapters sequentially through the existing `IngestionService`. It adds bookkeeping, not a second ingestion path: hashing, uniqueness constraints, deduplication, validation, provider isolation, and stored events remain Phase 1B behavior.
+Public Data Sources refresh allows Main Dashboard visitors (as well as authenticated operators) to trigger bounded ingestion through an explicit request. `RefreshService` writes one `refresh_jobs` row, submits one background worker task, and runs the requested registered adapters (`gdacs`, `eonet`, `usgs`) sequentially through `IngestionService`. It reuses the canonical Phase 1B ingestion pipeline with batch prefetching, bulk duplicate-touch updates, scalar cross-provider candidate matching (avoiding PostgreSQL `SELECT DISTINCT` over JSON `geometry`), and chunked savepoint writes so production Supabase refreshes finish cleanly inside the lease budget.
 
-- No scheduler, polling loop, startup ingestion, webhook, or queue broker. Nothing is fetched until a request arrives.
-- The accepted input is an optional list of registered provider IDs. There is no URL, command, module path, or credential input.
-- One job at a time, enforced by a nullable unique `active_key` in the database so the guard also holds across processes sharing a database.
-- A global post-run cooldown and a per-client trigger rate limit bound repeated load. Both are process-local except for the database single-flight guard.
-- Provider failures are recorded per provider and never abort the remaining providers or delete prior data. Job status is derived from provider rows, so an incomplete run is reported as `failed`, not success.
-- A restart leaves in-flight work unrecoverable. Startup marks such rows `interrupted`, marks unfinished providers failed, and releases the slot. Jobs are not resumed automatically.
-- The job table stores operational metadata only: status, per-provider counters, timestamps, and a sanitized error summary. It stores no payloads, feed URLs, headers, client addresses, or credentials.
-- The public web app polls the job, shows per-provider progress and a summary, reloads datasets once on completion, and disables triggers during a run or cooldown. Showcase builds never call the ingestion API and label live refresh unavailable.
-
-This is deliberately a minimal durable design: the job record survives restarts, but execution does not. A production deployment that needs guaranteed completion, multi-worker execution, or scheduled freshness must add an authenticated operational boundary, a durable worker/queue, shared rate limiting, and job retention policy. Those are Stage 2 decisions and were not implemented here.
+- No scheduler, cron loop, startup ingestion, webhook, or queue broker. Nothing is fetched until an explicit HTTP trigger arrives.
+- Input is restricted to an optional list of registered provider IDs (`max_length=3`) within a 4,096-byte JSON body cap. There is no URL, command, module path, or credential input.
+- Single-flight (`active_key = "global"`), post-run cooldown (`30 s`), and a rolling global trigger quota (`10` jobs per `900 s`) are enforced in the database, complemented by per-client middleware buckets (`3/min` POST, `60/min` GET).
+- GDACS uses its official public REST GeoJSON endpoint (`events4app`) with RSS 2.0 XML parser compatibility, and all providers classify HTTP 200 HTML/anti-bot interstitials explicitly as `unavailable`.
+- Provider failures are isolated per provider, reflected via `GET /api/v1/sources` (`status` and `last_inserted_records` alongside `freshness`), and never delete prior data.
+- A restart marks in-flight rows `interrupted`, marks unfinished providers failed, and releases the active slot without auto-resuming.
+- The public Main Dashboard polls the job, displays per-provider progress, reloads datasets once on completion, and disables triggers during a run or cooldown; protected operational workflows remain strictly authenticated (`rescue_operator` / `verifier` / `citizen`). Showcase builds never call the ingestion API.
 
 ## Satellite intelligence foundation (Phase 2A)
 

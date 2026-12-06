@@ -9,6 +9,7 @@ from app.core.freshness import freshness_from_timestamps, source_stale_after_min
 from app.core.models import DataSourceModel
 from app.sources.schemas import (
     SourceAuthentication,
+    SourceAvailabilityStatus,
     SourceCreate,
     SourceErrorCategory,
     SourceResponse,
@@ -153,7 +154,42 @@ def get_source(
     return _source_response(get_source_model(session, source_id), now or datetime.now(timezone.utc))
 
 
+def _last_inserted_records(source: DataSourceModel) -> int | None:
+    if (
+        source.last_accepted_records is None
+        or source.last_updated_records is None
+        or source.last_duplicate_records is None
+    ):
+        return None
+    return max(
+        0,
+        source.last_accepted_records
+        - source.last_updated_records
+        - source.last_duplicate_records,
+    )
+
+
+def _source_status(
+    source: DataSourceModel,
+    freshness: str,
+) -> SourceAvailabilityStatus:
+    if not source.enabled:
+        return SourceAvailabilityStatus.disabled
+    if source.last_error_category and source.last_successful_update_at is None:
+        return SourceAvailabilityStatus.unavailable
+    if source.last_successful_update_at is None:
+        return SourceAvailabilityStatus.unknown
+    if (
+        source.last_error_category is not None
+        or (source.last_rejected_records is not None and source.last_rejected_records > 0)
+        or freshness == "stale"
+    ):
+        return SourceAvailabilityStatus.degraded
+    return SourceAvailabilityStatus.healthy
+
+
 def _source_response(source: DataSourceModel, now: datetime) -> SourceResponse:
+    freshness = _source_freshness(source, now)
     return SourceResponse(
         id=source.id,
         name=source.name,
@@ -176,6 +212,7 @@ def _source_response(source: DataSourceModel, now: datetime) -> SourceResponse:
         last_ingestion_attempted_at=source.last_ingestion_attempted_at,
         last_received_records=source.last_received_records,
         last_accepted_records=source.last_accepted_records,
+        last_inserted_records=_last_inserted_records(source),
         last_rejected_records=source.last_rejected_records,
         last_updated_records=source.last_updated_records,
         last_duplicate_records=source.last_duplicate_records,
@@ -184,7 +221,8 @@ def _source_response(source: DataSourceModel, now: datetime) -> SourceResponse:
             if source.last_error_category
             else None
         ),
-        freshness=_source_freshness(source, now),
+        freshness=freshness,
+        status=_source_status(source, freshness),
         created_at=source.created_at,
         updated_at=source.updated_at,
     )

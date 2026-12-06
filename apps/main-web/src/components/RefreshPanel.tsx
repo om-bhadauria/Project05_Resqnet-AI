@@ -1,5 +1,4 @@
 import { formatShortTimestamp, formatTimestamp } from "../lib/format";
-import { toHref } from "../lib/router";
 import {
   SHOWCASE_REFRESH_MESSAGE,
   formatRefreshDuration,
@@ -50,8 +49,8 @@ function providerNotes(progress: RefreshProviderProgress): string {
 
 export interface RefreshPanelProps {
   mode: "live" | "showcase";
-  operatorSignedIn: boolean;
-  operatorEntryPath: string;
+  operatorSignedIn?: boolean;
+  operatorEntryPath?: string;
   job: RefreshJob | null;
   status: RefreshStatusData | null;
   active: boolean;
@@ -67,8 +66,6 @@ export interface RefreshPanelProps {
 
 export default function RefreshPanel({
   mode,
-  operatorSignedIn,
-  operatorEntryPath,
   job,
   status,
   active,
@@ -103,44 +100,6 @@ export default function RefreshPanel({
           connection, never calls the ingestion API, and never contacts GDACS,
           NASA EONET, or USGS. Provider freshness and counters shown elsewhere
           are sample values, not live readings.
-        </p>
-      </section>
-    );
-  }
-
-  if (!operatorSignedIn) {
-    return (
-      <section
-        className="rq-panel rq-refresh-panel rq-refresh-panel--locked"
-        aria-label="Operator sign-in required"
-      >
-        <div className="rq-panel-head">
-          <div>
-            <h2>Live refresh</h2>
-            <p className="rq-panel-sub">
-              Restricted to authenticated rescue operators
-            </p>
-          </div>
-          <span className="rq-badge rq-badge--neutral">Sign-in required</span>
-        </div>
-        <div className="rq-operator-gate">
-          <Icon name="key" size={16} />
-          <div>
-            <strong>Provider ingestion is operator-only.</strong>
-            <p>
-              Refresh starts a real server-side ingestion run. Sign in with an
-              existing rescue_operator account to see and use the refresh
-              controls. No anonymous refresh request is sent.
-            </p>
-          </div>
-          <a className="rq-button" href={toHref(operatorEntryPath)}>
-            Operator sign-in
-          </a>
-        </div>
-        <p className="rq-panel-footnote">
-          Public provider health, attribution, and licensing below need no
-          sign-in. Running a refresh does not verify a citizen incident or
-          create a risk score.
         </p>
       </section>
     );
@@ -387,8 +346,10 @@ export default function RefreshPanel({
 
       <p className="rq-panel-footnote">
         Refresh runs the registered GDACS, NASA EONET, and USGS adapters on the
-        server. The browser only starts the job and reads its progress. An
-        empty or failed provider is not evidence that no hazard exists.
+        server without requiring operator login, protected by server rate
+        limiting, cooldowns, and single-flight execution. The browser only
+        starts the job and reads its progress. An empty or failed provider is
+        not evidence that no hazard exists.
       </p>
     </section>
   );
