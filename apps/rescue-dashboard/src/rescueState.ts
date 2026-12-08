@@ -14,8 +14,13 @@ import type {
   IncidentSortOption,
   LayerDefinition,
   LoginData,
+  MedicalFacility,
   RescueTask,
+  RescueTaskStatus,
+  ResourceRequestRecord,
   RiskLevel,
+  ShelterLocationKind,
+  ShelterRecord,
   Team,
   TimelineEvent,
   VerificationAction,
@@ -157,7 +162,12 @@ export async function readError(
   }
 }
 
-export const REVIEW_ROLES = ["verifier", "rescue_operator"];
+export const REVIEW_ROLES = ["verifier", "rescue_operator", "coordinator", "administrator"];
+export const COORDINATION_ROLES = ["rescue_operator", "coordinator", "administrator"];
+
+export function isCoordinationRole(role: string | null | undefined): boolean {
+  return Boolean(role && COORDINATION_ROLES.includes(role));
+}
 
 export const VERIFICATION_TRANSITIONS: Record<
   VerificationStatus,
@@ -365,7 +375,12 @@ export function computeIncidentSummary(
     if (item.estimated_risk === "high") highRisk += 1;
   }
   const activeTasks = tasks.filter(
-    (t) => t.status === "assigned" || t.status === "in_progress",
+    (t) =>
+      t.status === "assigned" ||
+      t.status === "accepted" ||
+      t.status === "en_route" ||
+      t.status === "on_scene" ||
+      t.status === "in_progress",
   ).length;
   const availableTeams = teams.filter(
     (t) => t.availability === "available",
@@ -390,7 +405,11 @@ export function filterTimelineEvents(
   }
   if (filterType === "task") {
     return timeline.filter(
-      (e) => e.entity_type === "rescue-task" || e.entity_type === "task",
+      (e) =>
+        e.entity_type === "rescue_task" ||
+        e.entity_type === "rescue-task" ||
+        e.entity_type === "task" ||
+        e.entity_type === "rescue_team",
     );
   }
   return timeline;
@@ -412,6 +431,10 @@ export interface KpiInput {
   tasks: RescueTask[];
   teamsLoaded: boolean;
   tasksLoaded: boolean;
+  hospitals?: MedicalFacility[];
+  hospitalsLoaded?: boolean;
+  shelters?: ShelterRecord[];
+  sheltersLoaded?: boolean;
 }
 
 /**
@@ -483,21 +506,53 @@ export function buildKpis(input: KpiInput): KpiCard[] {
     },
     {
       id: "hospitals",
-      label: "Nearby hospitals",
-      value: "—",
-      detail: "No facility endpoint, capacity feed, or hospital dataset",
-      source: "Not in current contract",
-      tone: "unavailable",
-      available: false,
+      label: "Verified medical facilities",
+      value: input.hospitalsLoaded
+        ? String(
+            (input.hospitals ?? []).filter(
+              (item) => item.verification_status === "verified",
+            ).length,
+          )
+        : "—",
+      detail: input.hospitalsLoaded
+        ? `${(input.hospitals ?? []).length} scoped facilities (${(input.hospitals ?? []).filter((item) => item.operational_status === "operational").length} operational)`
+        : "Medical facility registry not loaded",
+      source: input.hospitalsLoaded ? "GET /hospitals" : "Not loaded",
+      tone:
+        input.hospitalsLoaded &&
+        (input.hospitals ?? []).some(
+          (item) => item.verification_status === "verified",
+        )
+          ? "ok"
+          : input.hospitalsLoaded
+            ? "neutral"
+            : "unavailable",
+      available: Boolean(input.hospitalsLoaded),
     },
     {
       id: "shelters",
-      label: "Available safe shelters",
-      value: "—",
-      detail: "No shelter registry or safe-zone dataset",
-      source: "Not in current contract",
-      tone: "unavailable",
-      available: false,
+      label: "Verified shelters & safe zones",
+      value: input.sheltersLoaded
+        ? String(
+            (input.shelters ?? []).filter(
+              (item) => item.verification_status === "verified",
+            ).length,
+          )
+        : "—",
+      detail: input.sheltersLoaded
+        ? `${(input.shelters ?? []).length} scoped (${(input.shelters ?? []).filter((item) => item.operational_status === "operational" || item.operational_status === "limited_capacity").length} active)`
+        : "Shelter and safe-zone registry not loaded",
+      source: input.sheltersLoaded ? "GET /shelters" : "Not loaded",
+      tone:
+        input.sheltersLoaded &&
+        (input.shelters ?? []).some(
+          (item) => item.verification_status === "verified",
+        )
+          ? "ok"
+          : input.sheltersLoaded
+            ? "neutral"
+            : "unavailable",
+      available: Boolean(input.sheltersLoaded),
     },
   ];
 
@@ -510,6 +565,105 @@ export function buildKpis(input: KpiInput): KpiCard[] {
   }));
 }
 
+const EARTH_RADIUS_KM = 6371.0088;
+
+export function straightLineDistanceKm(
+  latA: number,
+  lonA: number,
+  latB: number,
+  lonB: number,
+): number {
+  const radLatA = (latA * Math.PI) / 180;
+  const radLatB = (latB * Math.PI) / 180;
+  const deltaLat = radLatB - radLatA;
+  const deltaLon = ((lonB - lonA) * Math.PI) / 180;
+  const hav =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(radLatA) * Math.cos(radLatB) * Math.sin(deltaLon / 2) ** 2;
+  return (
+    Math.round(
+      2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(hav))) * 100,
+    ) / 100
+  );
+}
+
+export function formatFacilityBedValue(value: number | null): string {
+  return value === null || value === undefined ? "Unknown" : String(value);
+}
+
+export function formatShelterCapacityValue(value: number | null | undefined): string {
+  return value === null || value === undefined ? "Unknown" : String(value);
+}
+
+export function rankSheltersForIncident(
+  shelters: ShelterRecord[],
+  incident: Incident | null,
+  locationKind?: ShelterLocationKind,
+): Array<ShelterRecord & { straightLineKm: number | null }> {
+  const incCoords = incident ? incidentCoordinates(incident) : null;
+  const scoped = shelters.filter((item) => {
+    if (item.verification_status === "rejected") return false;
+    if (locationKind && item.location_kind !== locationKind) return false;
+    return true;
+  });
+  const mapped = scoped.map((shelter) => {
+    const distance =
+      shelter.straight_line_km !== null &&
+      shelter.straight_line_km !== undefined
+        ? shelter.straight_line_km
+        : incCoords
+          ? straightLineDistanceKm(
+              incCoords.latitude,
+              incCoords.longitude,
+              shelter.latitude,
+              shelter.longitude,
+            )
+          : null;
+    return { ...shelter, straightLineKm: distance };
+  });
+  return mapped.sort((a, b) => {
+    if (a.straightLineKm !== null && b.straightLineKm !== null) {
+      if (a.straightLineKm !== b.straightLineKm) {
+        return a.straightLineKm - b.straightLineKm;
+      }
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function rankHospitalsForIncident(
+  facilities: MedicalFacility[],
+  incident: Incident | null,
+): Array<MedicalFacility & { straightLineKm: number | null }> {
+  const incCoords = incident ? incidentCoordinates(incident) : null;
+  const nonRejected = facilities.filter(
+    (item) => item.verification_status !== "rejected",
+  );
+  const mapped = nonRejected.map((facility) => {
+    const distance =
+      facility.straight_line_km !== null &&
+      facility.straight_line_km !== undefined
+        ? facility.straight_line_km
+        : incCoords
+          ? straightLineDistanceKm(
+              incCoords.latitude,
+              incCoords.longitude,
+              facility.latitude,
+              facility.longitude,
+            )
+          : null;
+    return { ...facility, straightLineKm: distance };
+  });
+  return mapped.sort((a, b) => {
+    if (a.straightLineKm !== null && b.straightLineKm !== null) {
+      if (a.straightLineKm !== b.straightLineKm) {
+        return a.straightLineKm - b.straightLineKm;
+      }
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export function activeTaskForIncident(
   tasks: RescueTask[],
   incidentId: string,
@@ -518,9 +672,138 @@ export function activeTaskForIncident(
     tasks.find(
       (task) =>
         task.incident_id === incidentId &&
-        !["completed", "cancelled"].includes(task.status),
+        !["completed", "cancelled", "rejected"].includes(task.status),
     ) ?? null
   );
+}
+
+export interface TaskFilters {
+  search: string;
+  status: string;
+  priority: string;
+  onlySelectedIncident: boolean;
+}
+
+export const EMPTY_TASK_FILTERS: TaskFilters = {
+  search: "",
+  status: "all",
+  priority: "all",
+  onlySelectedIncident: false,
+};
+
+const TASK_PRIORITY_RANK: Record<string, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+export function filterTasks(
+  tasks: RescueTask[],
+  filters: TaskFilters,
+  selectedIncidentId: string | null = null,
+): RescueTask[] {
+  const query = filters.search.trim().toLowerCase();
+  return tasks.filter((task) => {
+    if (filters.status === "active") {
+      if (["completed", "cancelled", "rejected"].includes(task.status)) return false;
+    } else if (filters.status !== "all" && task.status !== filters.status) {
+      return false;
+    }
+    if (filters.priority !== "all" && task.priority !== filters.priority) {
+      return false;
+    }
+    if (filters.onlySelectedIncident && selectedIncidentId && task.incident_id !== selectedIncidentId) {
+      return false;
+    }
+    if (query) {
+      const hay = [
+        task.title,
+        task.description ?? "",
+        task.priority,
+        task.status,
+        task.id,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+export function sortTasks(tasks: RescueTask[]): RescueTask[] {
+  return [...tasks].sort((a, b) => {
+    const aClosed = ["completed", "cancelled", "rejected"].includes(a.status) ? 1 : 0;
+    const bClosed = ["completed", "cancelled", "rejected"].includes(b.status) ? 1 : 0;
+    if (aClosed !== bClosed) return aClosed - bClosed;
+    const rankDiff = (TASK_PRIORITY_RANK[a.priority] ?? 9) - (TASK_PRIORITY_RANK[b.priority] ?? 9);
+    if (rankDiff !== 0) return rankDiff;
+    return Date.parse(b.updated_at) - Date.parse(a.updated_at);
+  });
+}
+
+export interface TaskLifecycleAction {
+  status: RescueTaskStatus;
+  label: string;
+  tone: "start" | "complete" | "cancel" | "neutral" | "warn";
+  defaultReason: string;
+  requiresNotes?: boolean;
+}
+
+export function allowedTaskActions(status: RescueTaskStatus): TaskLifecycleAction[] {
+  switch (status) {
+    case "draft":
+      return [
+        { status: "pending", label: "Queue", tone: "neutral", defaultReason: "Moved task into active dispatch queue." },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled draft task." },
+      ];
+    case "pending":
+      return [
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled queued task." },
+      ];
+    case "assigned":
+      return [
+        { status: "accepted", label: "Accept", tone: "neutral", defaultReason: "Assigned team acknowledged task." },
+        { status: "en_route", label: "En Route", tone: "start", defaultReason: "Assigned team is en route." },
+        { status: "in_progress", label: "Start", tone: "start", defaultReason: "Operator initiated task execution." },
+        { status: "rejected", label: "Reject", tone: "warn", defaultReason: "Task rejected by assigned unit; awaiting reassignment." },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled task." },
+      ];
+    case "accepted":
+      return [
+        { status: "en_route", label: "En Route", tone: "start", defaultReason: "Assigned team departed for incident." },
+        { status: "on_scene", label: "On Scene", tone: "start", defaultReason: "Assigned team arrived on scene." },
+        { status: "in_progress", label: "Start", tone: "start", defaultReason: "Rescue work initiated on scene." },
+        { status: "rejected", label: "Reject", tone: "warn", defaultReason: "Team unable to proceed; rejected for reassignment." },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled task." },
+      ];
+    case "en_route":
+      return [
+        { status: "on_scene", label: "On Scene", tone: "start", defaultReason: "Assigned team arrived on scene." },
+        { status: "in_progress", label: "Start", tone: "start", defaultReason: "Operations underway." },
+        { status: "rejected", label: "Reject", tone: "warn", defaultReason: "Unit diverted before arrival." },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled task." },
+      ];
+    case "on_scene":
+      return [
+        { status: "in_progress", label: "Start", tone: "start", defaultReason: "Active field operations started." },
+        { status: "completed", label: "Complete", tone: "complete", defaultReason: "Field operation completed.", requiresNotes: true },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled task." },
+      ];
+    case "in_progress":
+      return [
+        { status: "completed", label: "Complete", tone: "complete", defaultReason: "Operator confirmed task completion.", requiresNotes: true },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator cancelled task." },
+      ];
+    case "rejected":
+      return [
+        { status: "pending", label: "Re-queue", tone: "neutral", defaultReason: "Re-queued rejected task for reassignment." },
+        { status: "cancelled", label: "Cancel", tone: "cancel", defaultReason: "Operator closed rejected task." },
+      ];
+    default:
+      return [];
+  }
 }
 
 export function teamName(teams: Team[], teamId: string | null): string {
@@ -765,3 +1048,30 @@ export const MAP_LAYERS: LayerDefinition[] = [
     note: "No verified road-closure source is connected.",
   },
 ];
+
+export function formatResourceStockValue(
+  value: number | null | undefined,
+  unit?: string,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "Unknown";
+  }
+  return unit ? `${value} ${unit}` : String(value);
+}
+
+export function canApproveResourceRequests(role: string | null | undefined): boolean {
+  return role === "coordinator" || role === "administrator";
+}
+
+export function filterResourceRequestsForTask(
+  requests: ResourceRequestRecord[],
+  activeTaskId: string | null | undefined,
+): ResourceRequestRecord[] {
+  if (!activeTaskId) return requests;
+  return [...requests].sort((a, b) => {
+    const aMatch = a.rescue_task_id === activeTaskId ? 0 : 1;
+    const bMatch = b.rescue_task_id === activeTaskId ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return b.created_at.localeCompare(a.created_at);
+  });
+}

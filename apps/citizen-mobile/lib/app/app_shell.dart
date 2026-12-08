@@ -13,6 +13,7 @@ import "package:resqnet_citizen/features/incidents/my_reports_screen.dart";
 import "package:resqnet_citizen/features/incidents/nearby_incidents_screen.dart";
 import "package:resqnet_citizen/features/profile/profile_screen.dart";
 import "package:resqnet_citizen/features/reporting/incident_report_screen.dart";
+import "package:resqnet_citizen/features/shelters/shelters_screen.dart";
 import "package:resqnet_citizen/globe/globe_location.dart";
 import "package:resqnet_citizen/globe/globe_web_host.dart";
 import "package:resqnet_citizen/models/owned_incident.dart";
@@ -25,6 +26,7 @@ import "package:resqnet_citizen/services/incident_repository.dart";
 import "package:resqnet_citizen/services/location_service.dart";
 import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
+import "package:resqnet_citizen/services/shelter_repository.dart";
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -35,6 +37,7 @@ class AppShell extends StatefulWidget {
     required this.incidentRepository,
     required this.evidenceRepository,
     this.alertRepository = const UnavailableAlertRepository(),
+    this.shelterRepository = const UnavailableShelterRepository(),
     this.syncService,
     required this.locationService,
     required this.cameraService,
@@ -49,6 +52,7 @@ class AppShell extends StatefulWidget {
   final IncidentReadRepository incidentRepository;
   final IncidentEvidenceRepository evidenceRepository;
   final AlertRepository alertRepository;
+  final ShelterReadRepository shelterRepository;
   final ReportSyncService? syncService;
   final LocationService locationService;
   final CameraService cameraService;
@@ -196,6 +200,15 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  void _openShelters() {
+    _push(
+      SheltersScreen(
+        repository: widget.shelterRepository,
+        isDemo: widget.isDemo,
+      ),
+    );
+  }
+
   /// Live protected features keep their tab selected and show the sign-in
   /// prompt in place. Signing in rebuilds the same tab into the real feature,
   /// so the citizen lands exactly where they were going.
@@ -246,6 +259,7 @@ class _AppShellState extends State<AppShell> {
           onOpenTab: _openTab,
           onOpenNearby: _openNearby,
           onOpenEmergencyInfo: _openEmergencyInfo,
+          onOpenShelters: _openShelters,
           onOpenAlerts: _openAlerts,
           onOpenGlobe: _openGlobe,
           onViewStatus: _openStatus,

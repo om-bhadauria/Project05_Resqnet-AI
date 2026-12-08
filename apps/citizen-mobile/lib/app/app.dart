@@ -16,6 +16,7 @@ import "package:resqnet_citizen/services/offline_report_store.dart";
 import "package:resqnet_citizen/services/report_sync_service.dart";
 import "package:resqnet_citizen/services/session_manager.dart";
 import "package:resqnet_citizen/services/session_store.dart";
+import "package:resqnet_citizen/services/shelter_repository.dart";
 
 class ResqnetCitizenApp extends StatefulWidget {
   const ResqnetCitizenApp({
@@ -29,6 +30,7 @@ class ResqnetCitizenApp extends StatefulWidget {
     this.incidentRepository,
     this.evidenceRepository,
     this.alertRepository,
+    this.shelterRepository,
     this.locationService,
     this.cameraService,
     this.sessionManager,
@@ -45,6 +47,7 @@ class ResqnetCitizenApp extends StatefulWidget {
   final IncidentReadRepository? incidentRepository;
   final IncidentEvidenceRepository? evidenceRepository;
   final AlertRepository? alertRepository;
+  final ShelterReadRepository? shelterRepository;
   final LocationService? locationService;
   final CameraService? cameraService;
   final SessionManager? sessionManager;
@@ -62,6 +65,7 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
   late final IncidentReadRepository _incidentRepository;
   late final IncidentEvidenceRepository _evidenceRepository;
   late final AlertRepository _alertRepository;
+  late final ShelterReadRepository _shelterRepository;
   late final LocationService _locationService;
   late final CameraService _cameraService;
   late final ReportSyncService _syncService;
@@ -111,6 +115,11 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
         (client == null
             ? (_isDemo ? SimulatedAlertRepository() : const UnavailableAlertRepository())
             : HttpAlertRepository(client, _sessionManager));
+    _shelterRepository =
+        widget.shelterRepository ??
+        (client == null
+            ? const UnavailableShelterRepository()
+            : HttpShelterRepository(client));
     // Demo mode keeps its no-permission, no-network promises: the capture
     // controls are hidden and these services refuse if called anyway.
     _locationService =
@@ -162,6 +171,7 @@ class _ResqnetCitizenAppState extends State<ResqnetCitizenApp> {
       incidentRepository: _incidentRepository,
       evidenceRepository: _evidenceRepository,
       alertRepository: _alertRepository,
+      shelterRepository: _shelterRepository,
       syncService: _syncService,
       locationService: _locationService,
       cameraService: _cameraService,

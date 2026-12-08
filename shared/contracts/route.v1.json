@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RESQNET Safe Route Assessment v1",
+  "type": "object",
+  "version": "1.0.0",
+  "notes": [
+    "All coordinates follow WGS84 [longitude, latitude] order inside GeoJSON geometries and explicit latitude/longitude objects.",
+    "All timestamps are UTC ISO-8601 strings ending with Z.",
+    "Routes carry risk classifications ('lower_observed_risk', 'elevated_risk', 'high_risk', 'blocked_or_confirmed_affected', 'insufficient_data') and never guarantee road safety."
+  ],
+  "enums": {
+    "travel_mode": ["driving", "heavy_rescue", "walking", "cycling"],
+    "destination_type": ["incident", "rescue_team_base", "hospital", "shelter", "safe_zone", "emergency_resource", "custom"],
+    "route_classification": [
+      "lower_observed_risk",
+      "elevated_risk",
+      "high_risk",
+      "blocked_or_confirmed_affected",
+      "insufficient_data"
+    ],
+    "segment_hazard_category": [
+      "verified_road_impact",
+      "reported_obstruction",
+      "predicted_flood_risk",
+      "nearby_hazard_unconfirmed",
+      "insufficient_data",
+      "no_observed_hazard"
+    ]
+  }
+}

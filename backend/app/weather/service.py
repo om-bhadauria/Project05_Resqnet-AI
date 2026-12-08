@@ -22,11 +22,15 @@ from app.weather.schemas import (
     WeatherForecast,
     WeatherLocation,
     WeatherProvenance,
+    WeatherRecentRainfall,
     WeatherUnavailableReason,
 )
 
 
 CURRENT_NOTE = "Provider model current conditions; not a rain-gauge observation."
+RECENT_RAINFALL_NOTE = (
+    "Provider model trailing 24h precipitation estimate; not a physical rain-gauge accumulation."
+)
 FORECAST_NOTE = "Provider model forecast; not an observed rainfall measurement."
 LIMITATIONS = [
     "Weather values are model-derived context from the configured provider, not rain-gauge observations.",
@@ -187,7 +191,9 @@ class WeatherService:
                 cloud_cover_percent=weather.current.cloud_cover_percent,
                 note=CURRENT_NOTE,
             ),
+            recent_rainfall=(recent := _recent_rainfall_window(weather, weather.current.time)),
             forecast=_forecast_window(weather, weather.current.time),
+            max_hourly_intensity_mmh=_peak_hourly_intensity(weather.current.precipitation_mm, recent),
             retrieved_at=retrieved_at,
             freshness="stale" if is_stale else "current",
             stale_after_minutes=self._stale_after_minutes,
@@ -221,14 +227,59 @@ class WeatherService:
         )
 
 
+def _recent_rainfall_window(
+    weather: ProviderWeather, current_time: datetime
+) -> WeatherRecentRainfall | None:
+    """Aggregate trailing 24h model precipitation strictly before current_time."""
+    cutoff = current_time - timedelta(hours=24)
+    trailing = [
+        hour
+        for hour in weather.hourly
+        if cutoff <= hour.time < current_time and hour.precipitation_mm is not None
+    ][-24:]
+    if not trailing:
+        return None
+    precip_values = [
+        hour.precipitation_mm for hour in trailing if hour.precipitation_mm is not None
+    ]
+    humidities = [
+        hour.humidity_percent for hour in trailing if hour.humidity_percent is not None
+    ]
+    return WeatherRecentRainfall(
+        start=trailing[0].time,
+        end=trailing[-1].time + timedelta(hours=1),
+        hours_count=len(trailing),
+        precipitation_sum_mm=round(sum(precip_values), 2),
+        max_hourly_mmh=round(max(precip_values), 2) if precip_values else None,
+        average_humidity_percent=(
+            round(sum(humidities) / len(humidities), 1) if humidities else None
+        ),
+        note=RECENT_RAINFALL_NOTE,
+    )
+
+
+def _peak_hourly_intensity(
+    current_precip_mm: float | None,
+    recent: WeatherRecentRainfall | None,
+) -> float | None:
+    candidates: list[float] = []
+    if current_precip_mm is not None:
+        candidates.append(current_precip_mm)
+    if recent is not None and recent.max_hourly_mmh is not None:
+        candidates.append(recent.max_hourly_mmh)
+    return round(max(candidates), 2) if candidates else None
+
+
 def _forecast_window(weather: ProviderWeather, start_after: datetime) -> WeatherForecast | None:
-    upcoming = [
+    all_upcoming = [
         hour
         for hour in weather.hourly
         if hour.time >= start_after and hour.precipitation_mm is not None
-    ][:6]
+    ]
+    upcoming = all_upcoming[:6]
     if not upcoming:
         return None
+    horizon_12 = all_upcoming[:12]
 
     probabilities = [
         hour.probability_percent
@@ -245,10 +296,18 @@ def _forecast_window(weather: ProviderWeather, start_after: datetime) -> Weather
         for hour in upcoming
         if hour.wind_speed_kmh is not None
     ]
+    hourly_rates = [
+        hour.precipitation_mm
+        for hour in horizon_12
+        if hour.precipitation_mm is not None
+    ]
     return WeatherForecast(
         start=upcoming[0].time,
         end=upcoming[-1].time + timedelta(hours=1),
         precipitation_sum_mm=round(sum(hour.precipitation_mm or 0.0 for hour in upcoming), 2),
+        precipitation_12h_mm=round(sum(hour.precipitation_mm or 0.0 for hour in horizon_12), 2),
+        max_hourly_mmh=round(max(hourly_rates), 2) if hourly_rates else None,
+        horizon_hours=len(horizon_12),
         max_probability_percent=max(probabilities) if probabilities else None,
         temperature_min_c=min(temperatures) if temperatures else None,
         temperature_max_c=max(temperatures) if temperatures else None,

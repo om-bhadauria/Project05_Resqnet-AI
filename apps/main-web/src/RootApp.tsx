@@ -38,6 +38,11 @@ const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const RiskAnalysisPage = lazy(() => import("./pages/RiskAnalysisPage"));
 const SatellitePage = lazy(() => import("./pages/SatellitePage"));
+const FloodIntelligencePage = lazy(() => import("./pages/FloodIntelligencePage"));
+const SafeRoutePlanningPage = lazy(() => import("./pages/SafeRoutePlanningPage"));
+const HospitalsPage = lazy(() => import("./pages/HospitalsPage"));
+const SheltersPage = lazy(() => import("./pages/SheltersPage"));
+const ResourcesPage = lazy(() => import("./pages/ResourcesPage"));
 
 function hazardModuleForPath(path: string): "earthquake" | "cyclone" | "wildfire" {
   if (path === "/cyclone") {
@@ -347,6 +352,91 @@ function WebsiteShell() {
         ) : (
           <RiskAnalysisPage />
         )}
+      </Suspense>
+    );
+  } else if (route.path === "/flood") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading Flood Intelligence"
+              message="Loading rainfall, observed flood events, and heuristic risk assessment layers."
+            />
+          </div>
+        }
+      >
+        <FloodIntelligencePage />
+      </Suspense>
+    );
+  } else if (route.path === "/routes") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading Safe Route Planning"
+              message="Loading routing provider status, corridor closures, and map overlays."
+            />
+          </div>
+        }
+      >
+        <SafeRoutePlanningPage query={route.query} />
+      </Suspense>
+    );
+  } else if (route.path === "/hospitals") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading Hospitals & Medical Infrastructure"
+              message="Loading facility registry, operational status, and capacity freshness."
+            />
+          </div>
+        }
+      >
+        <HospitalsPage onNavigate={handleNavigate} />
+      </Suspense>
+    );
+  } else if (route.path === "/shelters") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading Shelters & Safe Zones"
+              message="Loading shelter registry, verification state, capacity freshness, and flood context."
+            />
+          </div>
+        }
+      >
+        <SheltersPage onNavigate={handleNavigate} />
+      </Suspense>
+    );
+  } else if (route.path === "/resources") {
+    page = (
+      <Suspense
+        fallback={
+          <div className="rq-page">
+            <StatePanel
+              kind="loading"
+              compact
+              title="Loading Emergency Resources"
+              message="Loading resource catalog, storage inventory, requests, and movement audit."
+            />
+          </div>
+        }
+      >
+        <ResourcesPage onNavigate={handleNavigate} />
       </Suspense>
     );
   } else if (route.path === "/satellite") {

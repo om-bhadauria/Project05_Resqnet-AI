@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -106,12 +107,30 @@ class RescueTeamModel(Base):
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     capability: Mapped[str] = mapped_column(String(200))
+    specialization: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    capabilities: Mapped[list[str] | None] = mapped_column(JSON, default=list, nullable=True)
+    team_leader: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    member_count: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    contact_reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    operating_area: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     availability: Mapped[str] = mapped_column(String(40), default="available")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    status_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=True)
 
 
 class RescueTaskModel(Base):
     __tablename__ = "rescue_tasks"
+    __table_args__ = (
+        Index("ix_rescue_tasks_org_status", "organization_id", "status"),
+        Index("ix_rescue_tasks_org_priority", "organization_id", "priority"),
+        Index("ix_rescue_tasks_org_incident", "organization_id", "incident_id"),
+        Index("ix_rescue_tasks_assigned_team", "assigned_team_id"),
+        UniqueConstraint("organization_id", "idempotency_key", name="uq_rescue_tasks_org_idempotency"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
@@ -119,9 +138,37 @@ class RescueTaskModel(Base):
     assigned_team_id: Mapped[str | None] = mapped_column(ForeignKey("rescue_teams.id"), nullable=True)
     created_by_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     title: Mapped[str] = mapped_column(String(240))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[str] = mapped_column(String(40))
+    priority_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    priority_factors: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    priority_override_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    priority_overridden_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="draft")
+    completion_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    destination_facility_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("medical_facilities.id", use_alter=True, name="fk_rescue_tasks_destination_facility_id"),
+        nullable=True,
+        index=True,
+    )
+    destination_shelter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("shelters_safe_zones.id", use_alter=True, name="fk_rescue_tasks_destination_shelter_id"),
+        nullable=True,
+        index=True,
+    )
     is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    en_route_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    on_scene_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
@@ -483,7 +530,6 @@ class SatelliteAnalysisResultModel(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
-
 class SatelliteFloodExtentModel(Base):
     """Computed flood-extent geometry belonging to one analysis result.
 
@@ -507,7 +553,6 @@ class SatelliteFloodExtentModel(Base):
     quality: Mapped[dict] = mapped_column(JSON, default=dict)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-
 
 class DisasterEventModel(Base):
     """Hazard-neutral canonical event assembled from one or more source records."""
@@ -656,5 +701,593 @@ class CitizenNotificationPreferenceModel(Base):
     monitoring_radius_km: Mapped[float] = mapped_column(Float, default=10.0)
     preferred_language: Mapped[str] = mapped_column(String(10), default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class FloodRiskAssessmentModel(Base):
+    """Persisted Phase 2 Flood Intelligence area assessment with full provenance."""
+
+    __tablename__ = "flood_risk_assessments"
+    __table_args__ = (
+        Index("ix_flood_risk_area_calc", "area_key", "calculated_at"),
+        Index("ix_flood_risk_level_calc", "risk_level", "calculated_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    area_key: Mapped[str] = mapped_column(String(80), index=True)
+    area_name: Mapped[str] = mapped_column(String(200))
+    latitude: Mapped[float] = mapped_column(Float, index=True)
+    longitude: Mapped[float] = mapped_column(Float, index=True)
+    geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    geometry_kind: Mapped[str] = mapped_column(String(40), default="monitoring_cell")
+    is_extent_polygon: Mapped[bool] = mapped_column(Boolean, default=False)
+    risk_level: Mapped[str] = mapped_column(String(32), index=True)
+    risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[float] = mapped_column(Float)
+    confidence_level: Mapped[str] = mapped_column(String(32))
+    observation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    freshness: Mapped[str] = mapped_column(String(24))
+    method_version: Mapped[str] = mapped_column(String(64))
+    source_identifiers: Mapped[list[str]] = mapped_column(JSON, default=list)
+    weather_inputs: Mapped[dict] = mapped_column(JSON, default=dict)
+    observed_evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    contributing_factors: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    missing_inputs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    limitations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    explanation: Mapped[str] = mapped_column(Text)
+    alert_threshold_status: Mapped[str] = mapped_column(String(40), default="below_threshold")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class RoadClosureModel(Base):
+    """Reported or verified road closure/obstruction used in route risk checks.
+
+    Unverified reports are kept strictly separate from verified road closures
+    and never enforce automatic closures without verification.
+    """
+
+    __tablename__ = "road_closures"
+    __table_args__ = (
+        Index("ix_road_closures_org_status", "organization_id", "verification_status"),
+        Index("ix_road_closures_lat_lon", "latitude", "longitude"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closure_type: Mapped[str] = mapped_column(String(48), default="flood_inundation")
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    severity: Mapped[str] = mapped_column(String(24), default="high")
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    radius_meters: Mapped[float] = mapped_column(Float, default=120.0)
+    geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    source: Mapped[str] = mapped_column(String(120), default="operator_report")
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RouteAssessmentModel(Base):
+    """Persisted advisory route risk calculation linked optionally to a rescue task.
+
+    Strictly advisory: never alters task status or dispatches rescue units.
+    """
+
+    __tablename__ = "route_assessments"
+    __table_args__ = (
+        Index("ix_route_assessments_org_calc", "organization_id", "calculated_at"),
+        Index("ix_route_assessments_task", "rescue_task_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id"), nullable=True, index=True)
+    rescue_task_id: Mapped[str | None] = mapped_column(ForeignKey("rescue_tasks.id"), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    origin_lat: Mapped[float] = mapped_column(Float)
+    origin_lon: Mapped[float] = mapped_column(Float)
+    origin_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    destination_lat: Mapped[float] = mapped_column(Float)
+    destination_lon: Mapped[float] = mapped_column(Float)
+    destination_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    destination_type: Mapped[str] = mapped_column(String(48), default="custom")
+    travel_mode: Mapped[str] = mapped_column(String(32), default="driving")
+    provider: Mapped[str] = mapped_column(String(48))
+    provider_status: Mapped[str] = mapped_column(String(32))
+    selected_route_index: Mapped[int] = mapped_column(Integer, default=0)
+    overall_classification: Mapped[str] = mapped_column(String(48), index=True)
+    avoidance_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    avoidance_enforced: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class MedicalFacilityModel(Base):
+    """Canonical registry entry for hospitals, clinics, trauma centers, and medical hubs.
+
+    Facility verification and operational/capacity state remain strictly separate.
+    Missing capacity data is never coerced to zero.
+    """
+
+    __tablename__ = "medical_facilities"
+    __table_args__ = (
+        Index("ix_medical_facilities_org_verif", "organization_id", "verification_status"),
+        Index("ix_medical_facilities_org_ops", "organization_id", "operational_status"),
+        Index("ix_medical_facilities_lat_lon", "latitude", "longitude"),
+        UniqueConstraint("organization_id", "external_source_id", name="uq_medical_facilities_org_ext_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    external_source_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    name: Mapped[str] = mapped_column(String(200))
+    facility_type: Mapped[str] = mapped_column(String(48), default="hospital", index=True)
+    address_line: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region_or_state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    operational_status: Mapped[str] = mapped_column(String(32), default="unknown", index=True)
+    emergency_department_status: Mapped[str] = mapped_column(String(32), default="unknown")
+    services_capabilities: Mapped[list] = mapped_column(JSON, default=list)
+    public_contact: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    dispatch_contact_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    latest_capacity_observation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class FacilityCapacityObservationModel(Base):
+    """Timestamped bed/ICU/diversion observation for a medical facility.
+
+    Capacity verification is tracked independently from facility verification.
+    Null counts denote unknown/unreported capacity and never mean zero.
+    """
+
+    __tablename__ = "facility_capacity_observations"
+    __table_args__ = (
+        Index("ix_facility_capacity_facility_observed", "facility_id", "observed_at"),
+        Index("ix_facility_capacity_org_status", "organization_id", "capacity_verification_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    facility_id: Mapped[str] = mapped_column(ForeignKey("medical_facilities.id"), index=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    total_beds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    available_beds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    icu_beds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    available_icu_beds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ambulance_diversion_status: Mapped[str] = mapped_column(String(32), default="unknown")
+    emergency_department_status: Mapped[str] = mapped_column(String(32), default="unknown")
+    operational_status_snapshot: Mapped[str] = mapped_column(String(32), default="unknown")
+    capacity_verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reported_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ShelterSafeZoneModel(Base):
+    """Canonical registry entry for emergency shelters and designated safe zones.
+
+    Shelters accommodate evacuees; safe zones are designated assembly/evacuation
+    areas without accommodation implied. Verification, operational status,
+    essential capabilities, capacity, and flood-risk context remain separate.
+    """
+
+    __tablename__ = "shelters_safe_zones"
+    __table_args__ = (
+        Index("ix_shelters_safe_zones_org_kind_verif", "organization_id", "location_kind", "verification_status"),
+        Index("ix_shelters_safe_zones_org_ops", "organization_id", "operational_status"),
+        Index("ix_shelters_safe_zones_lat_lon", "latitude", "longitude"),
+        UniqueConstraint("organization_id", "external_source_id", name="uq_shelters_safe_zones_org_ext_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    external_source_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    location_kind: Mapped[str] = mapped_column(String(24), default="shelter", index=True)
+    facility_type: Mapped[str] = mapped_column(String(48), default="government_shelter", index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    address_line: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region_or_state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    public_contact: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    internal_operational_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    operational_status: Mapped[str] = mapped_column(String(32), default="unknown", index=True)
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    physical_safety_assessed: Mapped[bool] = mapped_column(Boolean, default=False)
+    physical_safety_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    essential_capabilities: Mapped[dict] = mapped_column(JSON, default=dict)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    latest_capacity_observation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ShelterCapacityObservationModel(Base):
+    """Append-only historical occupancy and capacity snapshot for shelters/safe zones.
+
+    Null metrics strictly signify unknown/unreported counts and never zero.
+    """
+
+    __tablename__ = "shelter_capacity_observations"
+    __table_args__ = (
+        Index("ix_shelter_capacity_shelter_observed", "shelter_id", "observed_at"),
+        Index("ix_shelter_capacity_org_status", "organization_id", "capacity_verification_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    shelter_id: Mapped[str] = mapped_column(ForeignKey("shelters_safe_zones.id"), index=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    total_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_occupancy: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    available_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    operational_status_snapshot: Mapped[str] = mapped_column(String(32), default="unknown")
+    capacity_verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reported_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ResourceCatalogModel(Base):
+    """Canonical registry entry for emergency supply, medical, and rescue resources."""
+
+    __tablename__ = "resources_catalog"
+    __table_args__ = (
+        Index("ix_resources_catalog_org_cat", "organization_id", "category"),
+        Index("ix_resources_catalog_org_crit", "organization_id", "criticality"),
+        UniqueConstraint("organization_id", "sku_or_reference", name="uq_resources_catalog_org_sku"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    sku_or_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(48), index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unit_of_measurement: Mapped[str] = mapped_column(String(32))
+    criticality: Mapped[str] = mapped_column(String(24), default="medium", index=True)
+    storage_requirements: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    expiry_applicable: Mapped[bool] = mapped_column(Boolean, default=False)
+    low_stock_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ResourceStorageLocationModel(Base):
+    """Warehouse, hub, or facility-linked storage location for emergency resources."""
+
+    __tablename__ = "resource_storage_locations"
+    __table_args__ = (
+        Index("ix_res_storage_org_type_verif", "organization_id", "location_type", "verification_status"),
+        Index("ix_res_storage_org_ops", "organization_id", "operational_status"),
+        UniqueConstraint("organization_id", "external_source_id", name="uq_res_storage_org_ext_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    external_source_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    name: Mapped[str] = mapped_column(String(200))
+    location_type: Mapped[str] = mapped_column(String(48), index=True)
+    linked_facility_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("medical_facilities.id", use_alter=True, name="fk_res_storage_linked_facility_id"),
+        nullable=True,
+        index=True,
+    )
+    linked_shelter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("shelters_safe_zones.id", use_alter=True, name="fk_res_storage_linked_shelter_id"),
+        nullable=True,
+        index=True,
+    )
+    address_line: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region_or_state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    operational_status: Mapped[str] = mapped_column(String(32), default="unknown", index=True)
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    public_contact: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    internal_contact_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ResourceInventoryItemModel(Base):
+    """Per-location (and optional lot/batch) resource stock ledger head with optimistic version."""
+
+    __tablename__ = "resource_inventory_items"
+    __table_args__ = (
+        Index("ix_res_inv_org_res_loc", "organization_id", "resource_id", "storage_location_id"),
+        Index("ix_res_inv_org_verif", "organization_id", "verification_status"),
+        UniqueConstraint(
+            "organization_id",
+            "resource_id",
+            "storage_location_id",
+            "batch_lot_key",
+            name="uq_res_inv_org_res_loc_batch",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    resource_id: Mapped[str] = mapped_column(ForeignKey("resources_catalog.id"), index=True)
+    storage_location_id: Mapped[str] = mapped_column(ForeignKey("resource_storage_locations.id"), index=True)
+    batch_lot_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    batch_lot_key: Mapped[str] = mapped_column(String(100), default="")
+    expiry_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    total_recorded_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    available_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reserved_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    dispatched_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    delivered_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    damaged_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    expired_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified", index=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    expires_observation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ResourceStockMovementModel(Base):
+    """Immutable append-only stock movement and observation ledger."""
+
+    __tablename__ = "resource_stock_movements"
+    __table_args__ = (
+        Index("ix_res_mov_inv_created", "inventory_item_id", "created_at"),
+        Index("ix_res_mov_org_type", "organization_id", "movement_type"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    inventory_item_id: Mapped[str] = mapped_column(ForeignKey("resource_inventory_items.id"), index=True)
+    resource_id: Mapped[str] = mapped_column(ForeignKey("resources_catalog.id"), index=True)
+    storage_location_id: Mapped[str] = mapped_column(ForeignKey("resource_storage_locations.id"), index=True)
+    movement_type: Mapped[str] = mapped_column(String(48), index=True)
+    quantity_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quantity_after_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quantity_after_available: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quantity_after_reserved: Mapped[float] = mapped_column(Float, default=0.0)
+    quantity_after_dispatched: Mapped[float] = mapped_column(Float, default=0.0)
+    quantity_after_delivered: Mapped[float] = mapped_column(Float, default=0.0)
+    quantity_after_damaged: Mapped[float] = mapped_column(Float, default=0.0)
+    quantity_after_expired: Mapped[float] = mapped_column(Float, default=0.0)
+    reference_entity_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    reference_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    actor_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    provenance_source: Mapped[str] = mapped_column(String(64), default="manual_operator_entry")
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class ResourceRequestModel(Base):
+    """Operational emergency resource request originating from tasks, facilities, shelters, or hubs."""
+
+    __tablename__ = "resource_requests"
+    __table_args__ = (
+        Index("ix_res_req_org_status", "organization_id", "status"),
+        Index("ix_res_req_org_prio", "organization_id", "priority"),
+        UniqueConstraint("organization_id", "idempotency_key", name="uq_res_req_org_idempotency"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    origin_type: Mapped[str] = mapped_column(String(40), index=True)
+    rescue_task_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("rescue_tasks.id", use_alter=True, name="fk_res_req_rescue_task_id"),
+        nullable=True,
+        index=True,
+    )
+    facility_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("medical_facilities.id", use_alter=True, name="fk_res_req_facility_id"),
+        nullable=True,
+        index=True,
+    )
+    shelter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("shelters_safe_zones.id", use_alter=True, name="fk_res_req_shelter_id"),
+        nullable=True,
+        index=True,
+    )
+    rescue_team_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("rescue_teams.id", use_alter=True, name="fk_res_req_rescue_team_id"),
+        nullable=True,
+        index=True,
+    )
+    priority: Mapped[str] = mapped_column(String(24), default="medium", index=True)
+    justification: Mapped[str] = mapped_column(Text)
+    required_by_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    requested_by_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ResourceRequestItemModel(Base):
+    """Line item belonging to a resource request tracking requested vs approved/allocated/delivered totals."""
+
+    __tablename__ = "resource_request_items"
+    __table_args__ = (
+        Index("ix_res_req_items_req_res", "request_id", "resource_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    request_id: Mapped[str] = mapped_column(ForeignKey("resource_requests.id"), index=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    resource_id: Mapped[str] = mapped_column(ForeignKey("resources_catalog.id"), index=True)
+    requested_quantity: Mapped[float] = mapped_column(Float)
+    approved_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    allocated_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    dispatched_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    delivered_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    verified_delivered_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    shortage_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class ResourceAllocationModel(Base):
+    """Explicit stock reservation binding a request line item to an inventory lot."""
+
+    __tablename__ = "resource_allocations"
+    __table_args__ = (
+        Index("ix_res_alloc_org_req", "organization_id", "request_id"),
+        Index("ix_res_alloc_inv_status", "inventory_item_id", "status"),
+        UniqueConstraint("organization_id", "idempotency_key", name="uq_res_alloc_org_idempotency"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("resource_requests.id"), index=True)
+    request_item_id: Mapped[str] = mapped_column(ForeignKey("resource_request_items.id"), index=True)
+    inventory_item_id: Mapped[str] = mapped_column(ForeignKey("resource_inventory_items.id"), index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    allocated_quantity: Mapped[float] = mapped_column(Float)
+    dispatched_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), default="allocated", index=True)
+    allocated_by_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(String(500))
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ResourceDispatchModel(Base):
+    """Separate dispatch, transit, delivery, and delivery-verification record."""
+
+    __tablename__ = "resource_dispatches"
+    __table_args__ = (
+        Index("ix_res_disp_org_status", "organization_id", "status"),
+        Index("ix_res_disp_req_status", "request_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    allocation_id: Mapped[str] = mapped_column(ForeignKey("resource_allocations.id"), index=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("resource_requests.id"), index=True)
+    inventory_item_id: Mapped[str] = mapped_column(ForeignKey("resource_inventory_items.id"), index=True)
+    destination_kind: Mapped[str] = mapped_column(String(40))
+    destination_storage_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("resource_storage_locations.id", use_alter=True, name="fk_res_disp_dest_storage_id"),
+        nullable=True,
+    )
+    destination_facility_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("medical_facilities.id", use_alter=True, name="fk_res_disp_dest_facility_id"),
+        nullable=True,
+    )
+    destination_shelter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("shelters_safe_zones.id", use_alter=True, name="fk_res_disp_dest_shelter_id"),
+        nullable=True,
+    )
+    destination_task_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("rescue_tasks.id", use_alter=True, name="fk_res_disp_dest_task_id"),
+        nullable=True,
+    )
+    destination_label: Mapped[str] = mapped_column(String(200))
+    dispatched_quantity: Mapped[float] = mapped_column(Float)
+    delivered_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    damaged_in_transit_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    shortage_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), default="dispatched", index=True)
+    transport_reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    dispatched_by_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    dispatched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    in_transit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    delivery_verified_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    delivery_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_verification_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

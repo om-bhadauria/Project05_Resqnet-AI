@@ -84,13 +84,17 @@ test("the shell renders every module while only implemented pages are navigable"
     assert.ok(html.includes(esc(item.label)), `missing module ${item.label}`);
   }
 
-  assert.equal(count(html, /data-disabled="true"/g), 7);
-  assert.equal(count(html, /class="rq-nav-state">Planned</g), 7);
-  assert.equal(count(html, /aria-disabled="true"/g), 7);
+  assert.equal(count(html, /data-disabled="true"/g), 2);
+  assert.equal(count(html, /class="rq-nav-state">Planned</g), 2);
+  assert.equal(count(html, /aria-disabled="true"/g), 2);
   assert.equal(count(html, /aria-current="page"/g), 1);
   assert.match(
     html,
     /<a[^>]*href="#\/map"[^>]*aria-current="page"[^>]*>/,
+  );
+  assert.match(
+    html,
+    /<a[^>]*href="#\/flood"[^>]*title="[^"]*"[^>]*>/,
   );
 });
 
@@ -99,7 +103,7 @@ test("disabled modules are buttons, never links, and carry no route", () => {
   const disabledButtons = [
     ...html.matchAll(/<button[^>]*data-disabled="true"[^>]*>/g),
   ];
-  assert.equal(disabledButtons.length, 7);
+  assert.equal(disabledButtons.length, 2);
   for (const [button] of disabledButtons) {
     assert.doesNotMatch(button, /href=/);
     assert.match(button, /type="button"/);

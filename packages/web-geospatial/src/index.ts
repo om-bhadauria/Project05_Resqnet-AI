@@ -31,6 +31,13 @@ export type {
   EventFreshness,
   HazardType,
   AoiSummary,
+  SegmentHazardCategory,
+  RouteSegmentOverlay,
+  RouteAlternativeOverlay,
+  RoutePointMarker,
+  RoadClosureOverlay,
+  FacilityMarkerOverlay,
+  ShelterMarkerOverlay,
   // Compatibility aliases for Main Website migration
   MapViewport as GeospatialViewport,
   MapApi as GeospatialMapApi,
@@ -114,3 +121,20 @@ export {
   type BasemapDefinition,
   type BasemapLayerState,
 } from "./lib/mapStyle";
+
+// Route overlay utilities
+export {
+  SEGMENT_RISK_COLORS,
+  segmentRiskColor,
+  buildRouteAlternativeFeatures,
+  buildRouteSegmentFeatures,
+  buildRoutePointFeatures,
+  buildRoadClosureFeatures,
+  buildRouteBounds,
+} from "./lib/routing";
+
+export { buildFacilityFeatures } from "./lib/hospitals";
+export type { FacilityFeatureProperties } from "./lib/hospitals";
+
+export { buildShelterFeatures } from "./lib/shelters";
+export type { ShelterFeatureProperties } from "./lib/shelters";

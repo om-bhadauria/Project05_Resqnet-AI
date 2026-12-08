@@ -32,13 +32,27 @@ import {
   type AoiGeometry,
   type AoiShape,
   type BasemapId,
+  type FacilityMarkerOverlay,
+  type ShelterMarkerOverlay,
   type RiskZonePolygon,
+  type RoadClosureOverlay,
+  type RouteAlternativeOverlay,
+  type RoutePointMarker,
+  type RouteSegmentOverlay,
   validateAoi,
   type MapViewport,
   type MapFocus,
   type AoiCommand,
   type MapApi,
 } from "../lib/types";
+import { buildFacilityFeatures } from "../lib/hospitals";
+import { buildShelterFeatures } from "../lib/shelters";
+import {
+  buildRoadClosureFeatures,
+  buildRouteAlternativeFeatures,
+  buildRoutePointFeatures,
+  buildRouteSegmentFeatures,
+} from "../lib/routing";
 import type { IncidentMarkerModel, DrawingMode } from "./types";
 import {
   BASEMAP_GIBS_LAYER,
@@ -74,6 +88,12 @@ const EVENT_SOURCE = "rq-geospatial-events";
 const HIGHLIGHT_SOURCE = "rq-geospatial-highlight";
 const INCIDENT_SOURCE = "rq-geospatial-incidents";
 const RISK_ZONE_SOURCE = "rq-geospatial-risk-zones";
+const ROUTE_ALTS_SOURCE = "rq-geospatial-route-alternatives";
+const ROUTE_SEGS_SOURCE = "rq-geospatial-route-segments";
+const CLOSURES_SOURCE = "rq-geospatial-road-closures";
+const ROUTE_POINTS_SOURCE = "rq-geospatial-route-points";
+const FACILITIES_SOURCE = "rq-geospatial-facilities";
+const SHELTERS_SOURCE = "rq-geospatial-shelters";
 
 const CLUSTER_HIT_LAYER = "rq-geospatial-cluster-hit";
 const CLUSTER_ICON_LAYER = "rq-geospatial-cluster-icon";
@@ -86,6 +106,15 @@ const INCIDENT_HIT_LAYER = "rq-geospatial-incident-hit";
 const INCIDENT_ICON_LAYER = "rq-geospatial-incident-icon";
 const RISK_ZONE_LAYER = "rq-geospatial-risk-zone";
 const RISK_ZONE_HALO_LAYER = "rq-geospatial-risk-zone-halo";
+const ROUTE_ALTS_LAYER = "rq-geospatial-route-alts";
+const ROUTE_SEGS_HIT_LAYER = "rq-geospatial-route-segs-hit";
+const ROUTE_SEGS_LAYER = "rq-geospatial-route-segs";
+const CLOSURES_LAYER = "rq-geospatial-closures";
+const ROUTE_POINTS_LAYER = "rq-geospatial-route-points-layer";
+const FACILITIES_HALO_LAYER = "rq-geospatial-facilities-halo";
+const FACILITIES_LAYER = "rq-geospatial-facilities-layer";
+const SHELTERS_HALO_LAYER = "rq-geospatial-shelters-halo";
+const SHELTERS_LAYER = "rq-geospatial-shelters-layer";
 
 interface SharedMapProps {
   basemap: "default" | "satellite" | "terrain";
@@ -114,9 +143,29 @@ interface SharedMapProps {
   selectedIncidentId?: string | null;
   /** Risk zone polygons for flood extent visualization. */
   riskZones?: RiskZonePolygon[];
+  /** Phase 4 alternative route geometries. */
+  routeAlternatives?: RouteAlternativeOverlay[];
+  /** Phase 4 segment-level route risk overlays for the selected route. */
+  routeSegments?: RouteSegmentOverlay[];
+  selectedRouteSegmentId?: string | null;
+  routePoints?: RoutePointMarker[];
+  roadClosures?: RoadClosureOverlay[];
+  /** Phase 5 verified/scoped medical facility markers. */
+  facilities?: FacilityMarkerOverlay[];
+  selectedFacilityId?: string | null;
+  /** Phase 6 shelter & designated safe-zone markers. */
+  shelters?: ShelterMarkerOverlay[];
+  selectedShelterId?: string | null;
   apiRef?: { current: MapApi | null };
   onSelect: (eventId: string) => void;
   onSelectIncident?: (incidentId: string) => void;
+  onSelectRiskZone?: (zoneId: string) => void;
+  onSelectRouteSegment?: (segmentId: string) => void;
+  onSelectRouteAlternative?: (routeIndex: number) => void;
+  onSelectRoadClosure?: (closureId: string) => void;
+  onSelectFacility?: (facilityId: string) => void;
+  onSelectShelter?: (shelterId: string) => void;
+  onMapClick?: (position: { latitude: number; longitude: number }) => void;
   /**
    * Emitted for a map context-menu/long-press. The host decides whether to
    * prefill a report; the renderer never submits anything.
@@ -241,9 +290,25 @@ export function SharedMap({
   incidents = [],
   selectedIncidentId = null,
   riskZones = [],
+  routeAlternatives = [],
+  routeSegments = [],
+  selectedRouteSegmentId = null,
+  routePoints = [],
+  roadClosures = [],
+  facilities = [],
+  selectedFacilityId = null,
+  shelters = [],
+  selectedShelterId = null,
   apiRef,
   onSelect,
   onSelectIncident,
+  onSelectRiskZone,
+  onSelectRouteSegment,
+  onSelectRouteAlternative,
+  onSelectRoadClosure,
+  onSelectFacility,
+  onSelectShelter,
+  onMapClick,
   onLocationPick,
   onReady,
   onFailure,
@@ -268,6 +333,13 @@ export function SharedMap({
     markerMinZoom,
     onSelect,
     onSelectIncident,
+    onSelectRiskZone,
+    onSelectRouteSegment,
+    onSelectRouteAlternative,
+    onSelectRoadClosure,
+    onSelectFacility,
+    onSelectShelter,
+    onMapClick,
     onLocationPick,
     onReady,
     onFailure,
@@ -284,6 +356,13 @@ export function SharedMap({
     markerMinZoom,
     onSelect,
     onSelectIncident,
+    onSelectRiskZone,
+    onSelectRouteSegment,
+    onSelectRouteAlternative,
+    onSelectRoadClosure,
+    onSelectFacility,
+    onSelectShelter,
+    onMapClick,
     onLocationPick,
     onReady,
     onFailure,
@@ -503,6 +582,54 @@ export function SharedMap({
   }, [ready, riskZones]);
 
   useEffect(() => {
+    if (!ready) return;
+    const map = mapRef.current;
+    const altsSource = map?.getSource(ROUTE_ALTS_SOURCE) as GeoJSONSource | undefined;
+    const segsSource = map?.getSource(ROUTE_SEGS_SOURCE) as GeoJSONSource | undefined;
+    const ptsSource = map?.getSource(ROUTE_POINTS_SOURCE) as GeoJSONSource | undefined;
+    const closureSource = map?.getSource(CLOSURES_SOURCE) as GeoJSONSource | undefined;
+    if (!map || !altsSource || !segsSource || !ptsSource || !closureSource) return;
+
+    altsSource.setData({
+      type: "FeatureCollection",
+      features: buildRouteAlternativeFeatures(routeAlternatives),
+    });
+    segsSource.setData({
+      type: "FeatureCollection",
+      features: buildRouteSegmentFeatures(routeSegments, selectedRouteSegmentId),
+    });
+    ptsSource.setData({
+      type: "FeatureCollection",
+      features: buildRoutePointFeatures(routePoints),
+    });
+    closureSource.setData({
+      type: "FeatureCollection",
+      features: buildRoadClosureFeatures(roadClosures),
+    });
+    const facilitiesSource = map?.getSource(FACILITIES_SOURCE) as GeoJSONSource | undefined;
+    facilitiesSource?.setData({
+      type: "FeatureCollection",
+      features: buildFacilityFeatures(facilities, selectedFacilityId),
+    });
+    const sheltersSource = map?.getSource(SHELTERS_SOURCE) as GeoJSONSource | undefined;
+    sheltersSource?.setData({
+      type: "FeatureCollection",
+      features: buildShelterFeatures(shelters, selectedShelterId),
+    });
+  }, [
+    ready,
+    routeAlternatives,
+    routeSegments,
+    selectedRouteSegmentId,
+    routePoints,
+    roadClosures,
+    facilities,
+    selectedFacilityId,
+    shelters,
+    selectedShelterId,
+  ]);
+
+  useEffect(() => {
     if (!containerRef.current) {
       return;
     }
@@ -712,6 +839,30 @@ export function SharedMap({
         type: "geojson",
         data: emptyCollection(),
       });
+      map.addSource(ROUTE_ALTS_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
+      map.addSource(ROUTE_SEGS_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
+      map.addSource(CLOSURES_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
+      map.addSource(ROUTE_POINTS_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
+      map.addSource(FACILITIES_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
+      map.addSource(SHELTERS_SOURCE, {
+        type: "geojson",
+        data: emptyCollection(),
+      });
 
       map.addLayer({
         id: CLUSTER_HIT_LAYER,
@@ -849,16 +1000,22 @@ export function SharedMap({
           "line-color": [
             "match",
             ["get", "riskLevel"],
+            "critical",
+            "#b93838",
             "high",
             "#cf7373",
+            "moderate",
+            "#d3a04a",
             "elevated",
             "#d3a04a",
+            "low",
+            "#68c4e2",
             "lower",
             "#68c4e2",
             "#8f9eb0",
           ],
           "line-width": 3,
-          "line-opacity": 0.8,
+          "line-opacity": 0.85,
         },
       });
       map.addLayer({
@@ -869,10 +1026,16 @@ export function SharedMap({
           "fill-color": [
             "match",
             ["get", "riskLevel"],
+            "critical",
+            "#b93838",
             "high",
             "#cf7373",
+            "moderate",
+            "#d3a04a",
             "elevated",
             "#d3a04a",
+            "low",
+            "#68c4e2",
             "lower",
             "#68c4e2",
             "#8f9eb0",
@@ -881,14 +1044,177 @@ export function SharedMap({
           "fill-outline-color": [
             "match",
             ["get", "riskLevel"],
+            "critical",
+            "#b93838",
             "high",
             "#cf7373",
+            "moderate",
+            "#d3a04a",
             "elevated",
             "#d3a04a",
+            "low",
+            "#68c4e2",
             "lower",
             "#68c4e2",
             "#8f9eb0",
           ],
+        },
+      });
+      // Phase 4 Safe Routing layers
+      map.addLayer({
+        id: ROUTE_ALTS_LAYER,
+        type: "line",
+        source: ROUTE_ALTS_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#94a3b8",
+          "line-width": 3,
+          "line-opacity": 0.65,
+          "line-dasharray": [2, 2],
+        },
+      });
+      map.addLayer({
+        id: ROUTE_SEGS_HIT_LAYER,
+        type: "line",
+        source: ROUTE_SEGS_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#000000",
+          "line-width": 16,
+          "line-opacity": 0.01,
+        },
+      });
+      map.addLayer({
+        id: ROUTE_SEGS_LAYER,
+        type: "line",
+        source: ROUTE_SEGS_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": [
+            "match",
+            ["get", "category"],
+            "verified_road_impact",
+            "#dc2626",
+            "reported_obstruction",
+            "#f97316",
+            "predicted_flood_risk",
+            "#eab308",
+            "nearby_hazard_unconfirmed",
+            "#facc15",
+            "insufficient_data",
+            "#64748b",
+            "no_observed_hazard",
+            "#0ea5e9",
+            "#0ea5e9",
+          ],
+          "line-width": ["case", ["==", ["get", "selected"], true], 7, 4.5],
+          "line-opacity": 0.92,
+        },
+      });
+      map.addLayer({
+        id: CLOSURES_LAYER,
+        type: "circle",
+        source: CLOSURES_SOURCE,
+        paint: {
+          "circle-radius": 8,
+          "circle-color": ["case", ["==", ["get", "verified"], true], "#dc2626", "#f59e0b"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.addLayer({
+        id: ROUTE_POINTS_LAYER,
+        type: "circle",
+        source: ROUTE_POINTS_SOURCE,
+        paint: {
+          "circle-radius": 9,
+          "circle-color": [
+            "match",
+            ["get", "role"],
+            "origin",
+            "#0284c7",
+            "destination",
+            "#10b981",
+            "#6366f1",
+          ],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.5,
+        },
+      });
+      map.addLayer({
+        id: FACILITIES_HALO_LAYER,
+        type: "circle",
+        source: FACILITIES_SOURCE,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], true], 14, 11],
+          "circle-color": ["case", ["==", ["get", "verified"], true], "#0ea5e9", "#64748b"],
+          "circle-opacity": ["case", ["==", ["get", "selected"], true], 0.38, 0.16],
+        },
+      });
+      map.addLayer({
+        id: FACILITIES_LAYER,
+        type: "circle",
+        source: FACILITIES_SOURCE,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], true], 9, 7],
+          "circle-color": [
+            "case",
+            ["!=", ["get", "verified"], true],
+            "#6366f1",
+            [
+              "match",
+              ["get", "operationalStatus"],
+              "operational",
+              "#059669",
+              "limited",
+              "#d97706",
+              "temporarily_unavailable",
+              "#dc2626",
+              "closed",
+              "#dc2626",
+              "#0284c7",
+            ],
+          ],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": ["case", ["==", ["get", "verified"], true], 2.5, 1.5],
+          "circle-opacity": ["case", ["==", ["get", "verified"], true], 0.96, 0.78],
+        },
+      });
+      map.addLayer({
+        id: SHELTERS_HALO_LAYER,
+        type: "circle",
+        source: SHELTERS_SOURCE,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], true], 15, ["==", ["get", "isSafeZone"], true], 13, 11],
+          "circle-color": ["case", ["==", ["get", "isSafeZone"], true], "#6366f1", "#0284c7"],
+          "circle-opacity": ["case", ["==", ["get", "selected"], true], 0.36, 0.16],
+        },
+      });
+      map.addLayer({
+        id: SHELTERS_LAYER,
+        type: "circle",
+        source: SHELTERS_SOURCE,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], true], 10, ["==", ["get", "isSafeZone"], true], 9, 7],
+          "circle-color": [
+            "case",
+            ["!=", ["get", "verified"], true],
+            "#64748b",
+            [
+              "match",
+              ["get", "operationalStatus"],
+              "limited_capacity",
+              "#d97706",
+              "temporarily_unavailable",
+              "#dc2626",
+              "closed",
+              "#dc2626",
+              ["case", ["==", ["get", "isSafeZone"], true], "#6366f1", "#0284c7"],
+            ],
+          ],
+          "circle-stroke-color": ["case", ["==", ["get", "isSafeZone"], true], "#c7d2fe", "#ffffff"],
+          "circle-stroke-width": ["case", ["==", ["get", "verified"], true], 2.5, 1.5],
+          "circle-opacity": ["case", ["==", ["get", "verified"], true], 0.95, 0.78],
         },
       });
     };
@@ -1144,10 +1470,40 @@ export function SharedMap({
           EVENT_ICON_LAYER,
           CLUSTER_ICON_LAYER,
           INCIDENT_ICON_LAYER,
+          FACILITIES_LAYER,
+          SHELTERS_LAYER,
+          CLOSURES_LAYER,
+          ROUTE_SEGS_HIT_LAYER,
+          ROUTE_ALTS_LAYER,
+          RISK_ZONE_LAYER,
         ],
       });
       const feature = features[0];
       if (!feature) {
+        latest.current.onMapClick?.({
+          latitude: event.lngLat.lat,
+          longitude: event.lngLat.lng,
+        });
+        return;
+      }
+      if (feature.layer?.id === FACILITIES_LAYER && typeof feature.properties?.facilityId === "string") {
+        latest.current.onSelectFacility?.(feature.properties.facilityId);
+        return;
+      }
+      if (feature.layer?.id === SHELTERS_LAYER && typeof feature.properties?.shelterId === "string") {
+        latest.current.onSelectShelter?.(feature.properties.shelterId);
+        return;
+      }
+      if (feature.layer?.id === CLOSURES_LAYER && typeof feature.properties?.closureId === "string") {
+        latest.current.onSelectRoadClosure?.(feature.properties.closureId);
+        return;
+      }
+      if (feature.layer?.id === ROUTE_SEGS_HIT_LAYER && typeof feature.properties?.segmentId === "string") {
+        latest.current.onSelectRouteSegment?.(feature.properties.segmentId);
+        return;
+      }
+      if (feature.layer?.id === ROUTE_ALTS_LAYER && typeof feature.properties?.routeIndex === "number") {
+        latest.current.onSelectRouteAlternative?.(feature.properties.routeIndex);
         return;
       }
       if (feature.layer?.id === CLUSTER_ICON_LAYER) {
@@ -1167,6 +1523,11 @@ export function SharedMap({
       const incidentFeature = features.find(isIncidentFeature);
       if (incidentFeature) {
         latest.current.onSelectIncident?.(incidentFeature.properties.incidentId);
+        return;
+      }
+      const zoneFeature = features.find((item) => item.layer?.id === RISK_ZONE_LAYER);
+      if (zoneFeature && typeof zoneFeature.properties?.id === "string") {
+        latest.current.onSelectRiskZone?.(zoneFeature.properties.id);
       }
     });
 

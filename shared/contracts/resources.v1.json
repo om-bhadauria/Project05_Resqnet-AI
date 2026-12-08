@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RESQNET Emergency Resources v1 Contract",
+  "version": "1.0.0",
+  "enums": {
+    "resource_category": [
+      "food_rations",
+      "drinking_water",
+      "medicines",
+      "medical_equipment",
+      "first_aid_supplies",
+      "rescue_equipment",
+      "protective_equipment",
+      "communication_equipment",
+      "transportation_resources",
+      "power_lighting_equipment",
+      "sanitation_supplies",
+      "shelter_supplies",
+      "other_emergency_resources"
+    ],
+    "unit_of_measurement": [
+      "pieces",
+      "boxes",
+      "kilograms",
+      "litres",
+      "packs",
+      "units",
+      "pallets",
+      "bottles",
+      "kits",
+      "sets",
+      "other"
+    ],
+    "storage_location_type": [
+      "central_warehouse",
+      "regional_warehouse",
+      "hospital_storage",
+      "shelter_storage",
+      "relief_distribution_centre",
+      "temporary_emergency_storage",
+      "other_approved_storage"
+    ],
+    "stock_verification_status": [
+      "unverified",
+      "verified",
+      "stale",
+      "unavailable"
+    ],
+    "request_status": [
+      "draft",
+      "submitted",
+      "under_review",
+      "approved",
+      "partially_approved",
+      "rejected",
+      "cancelled",
+      "fulfilled",
+      "closed"
+    ],
+    "dispatch_status": [
+      "dispatched",
+      "in_transit",
+      "delivered",
+      "delivery_verified",
+      "cancelled",
+      "returned"
+    ]
+  },
+  "safety_rules": [
+    "Unknown stock quantities stay null and are never represented as zero.",
+    "Allocated != dispatched != delivered != delivery_verified.",
+    "Damaged and expired stock are never treated as usable available stock.",
+    "Non-expiring equipment must not be assigned arbitrary expiry dates.",
+    "Private inventory quantities and storage contacts are organization-restricted."
+  ]
+}

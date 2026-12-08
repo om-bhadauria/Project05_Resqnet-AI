@@ -1,0 +1,12 @@
+# Phase 2 — Flood Intelligence Limitations & Non-Claims
+
+1. **Heuristic Scoring Is Not a Calibrated Hydrological Model:** `flood-heuristic-v1.0` combines normalized precipitation, official flood events, verified citizen reports, and optional satellite surface water using explicit heuristic weights. It is not calibrated against discharge hydrographs, storm-drainage capacities, soil saturation curves, or coastal surge models.
+2. **Low Risk and Insufficient Data Never Mean Safe:** A `low` score means only that current available inputs scored `< 0.25`; flash flooding or unmodeled drainage bottlenecks can still occur. `insufficient_data` indicates missing or stale data and must not be mistaken for low risk.
+3. **Unconfigured Physical Datasets:**
+   - DEM elevation, slope, catchment area, and river vector proximity are absent and listed in every assessment's `missing_inputs`.
+   - Physical stream/river gauge telemetry and keyed weather station feeds (`WEATHER_API_KEY`) are unconfigured.
+4. **Open-Meteo Context Is Gridded NWP Model Output:** Trailing 24h precipitation and short-term forecasts are point-interpolated grid-model values rather than calibrated physical rain-gauge station observations.
+5. **Satellite Inundation Boundaries Unavailable by Default in HTTP Runtime:** `app.state.satellite_processing_engine` is `None` in API startup (`backend/app/main.py:262`) and discovery defaults to `disabled`. Until satellite extents are processed and persisted, `is_extent_polygon` is `false` and map polygons represent synthetic `±0.025°` monitoring reference cells rather than mapped inundation extents.
+6. **Production Database Migration Not Applied:** Migration `20261206_0012_flood_risk_assessments.py` has been verified on disposable local SQLite databases (`upgrade` and `downgrade`), **not** applied to production Supabase PostgreSQL. Read routes handle the unmigrated table cleanly (`persistence_available: false`), while `POST /api/v1/flood/assessments` requires migration prior to production persistence.
+7. **Alert Generation Requires Human Verification:** Flood threshold evaluations never auto-verify incidents and never send SMS, push, or emergency alerts automatically (`auto_dispatched: false`, `ALERT_DELIVERY_MODE=disabled`).
+8. **Verification Boundary:** Local automated suites verify deterministic scoring, API contracts, RBAC, migration reversibility, and frontend state/build cleanly; live Render/Vercel production deployment and Supabase migration remain unexecuted pending explicit owner approval.

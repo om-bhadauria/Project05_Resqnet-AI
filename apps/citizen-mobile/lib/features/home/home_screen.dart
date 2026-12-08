@@ -19,6 +19,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenTab,
     required this.onOpenNearby,
     required this.onOpenEmergencyInfo,
+    this.onOpenShelters,
     this.onOpenAlerts,
     required this.onOpenGlobe,
     required this.onViewStatus,
@@ -31,6 +32,7 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<int> onOpenTab;
   final VoidCallback onOpenNearby;
   final VoidCallback onOpenEmergencyInfo;
+  final VoidCallback? onOpenShelters;
   final VoidCallback? onOpenAlerts;
   final VoidCallback onOpenGlobe;
   final ValueChanged<String> onViewStatus;
@@ -249,6 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onEvents: () => widget.onOpenTab(1),
                 onMyReports: () => widget.onOpenTab(3),
                 onEmergencyInfo: widget.onOpenEmergencyInfo,
+                onShelters: widget.onOpenShelters,
                 onAlerts: widget.onOpenAlerts,
               ),
               const SizedBox(height: 22),
@@ -836,6 +839,7 @@ class _QuickActions extends StatelessWidget {
     required this.onEvents,
     required this.onMyReports,
     required this.onEmergencyInfo,
+    this.onShelters,
     this.onAlerts,
   });
 
@@ -844,6 +848,7 @@ class _QuickActions extends StatelessWidget {
   final VoidCallback onEvents;
   final VoidCallback onMyReports;
   final VoidCallback onEmergencyInfo;
+  final VoidCallback? onShelters;
   final VoidCallback? onAlerts;
 
   @override
@@ -892,6 +897,15 @@ class _QuickActions extends StatelessWidget {
               onTap: onEmergencyInfo,
               tone: AppColors.warning,
             ),
+            if (onShelters != null)
+              _ActionTile(
+                width: tileWidth,
+                key: const Key("quickShelters"),
+                icon: Icons.night_shelter_outlined,
+                label: "Shelters & safe zones",
+                onTap: onShelters!,
+                tone: AppColors.accent,
+              ),
             if (onAlerts != null)
               _ActionTile(
                 width: tileWidth,

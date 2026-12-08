@@ -19,8 +19,10 @@ AUTH_LOGIN_PATH = "/api/v1/auth/login"
 INCIDENT_CREATE_PATH = "/api/v1/incidents"
 INCIDENT_EVIDENCE_PATTERN = re.compile(r"^/api/v1/incidents/[^/]+/evidence/?$")
 WEATHER_CONTEXT_PATH = "/api/v1/weather/context"
+FLOOD_ASSESS_PATH = "/api/v1/flood/assess"
 REFRESH_TRIGGER_PATH = "/api/v1/ingestion/refresh"
 SATELLITE_DISCOVERY_PATH = "/api/v1/satellite/discovery"
+ROUTING_CALCULATE_PATH = "/api/v1/routing/calculate"
 
 
 def _request_id(scope: Scope) -> str:
@@ -95,6 +97,8 @@ def _rate_limit_bucket(method: str, path: str, settings: Settings) -> tuple[str,
         return "incident_evidence", settings.rate_limit_incident_evidence_requests
     if path == WEATHER_CONTEXT_PATH:
         return "weather", settings.rate_limit_weather_requests
+    if path.rstrip("/") == FLOOD_ASSESS_PATH:
+        return "flood_assess", settings.rate_limit_flood_assess_requests
     if method == "POST" and path.rstrip("/") == REFRESH_TRIGGER_PATH:
         return "refresh", settings.rate_limit_refresh_requests
     if method == "GET" and (
@@ -104,6 +108,8 @@ def _rate_limit_bucket(method: str, path: str, settings: Settings) -> tuple[str,
         return "refresh_read", settings.rate_limit_refresh_read_requests
     if method == "POST" and path.rstrip("/") == SATELLITE_DISCOVERY_PATH:
         return "satellite", settings.rate_limit_satellite_requests
+    if method == "POST" and path.rstrip("/") == ROUTING_CALCULATE_PATH:
+        return "routing_calculate", settings.rate_limit_routing_requests
     return "default", settings.rate_limit_default_requests
 
 

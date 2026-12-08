@@ -52,11 +52,25 @@ class WeatherForecast(BaseModel):
     start: datetime
     end: datetime
     precipitation_sum_mm: float = Field(..., ge=0)
+    precipitation_12h_mm: float | None = Field(default=None, ge=0)
+    max_hourly_mmh: float | None = Field(default=None, ge=0)
+    horizon_hours: int | None = Field(default=None, ge=1)
     max_probability_percent: float | None = Field(default=None, ge=0, le=100)
     temperature_min_c: float | None = Field(default=None, ge=-100, le=80)
     temperature_max_c: float | None = Field(default=None, ge=-100, le=80)
     max_wind_speed_kmh: float | None = Field(default=None, ge=0, le=500)
     data_kind: Literal["model_forecast"] = "model_forecast"
+    note: str
+
+
+class WeatherRecentRainfall(BaseModel):
+    start: datetime
+    end: datetime
+    hours_count: int = Field(..., ge=1, le=24)
+    precipitation_sum_mm: float = Field(..., ge=0)
+    max_hourly_mmh: float | None = Field(default=None, ge=0)
+    average_humidity_percent: float | None = Field(default=None, ge=0, le=100)
+    data_kind: Literal["model_past_24h"] = "model_past_24h"
     note: str
 
 
@@ -84,7 +98,9 @@ class WeatherContext(BaseModel):
     location: WeatherLocation
     units: WeatherUnits = Field(default_factory=WeatherUnits)
     current: WeatherCurrent | None = None
+    recent_rainfall: WeatherRecentRainfall | None = None
     forecast: WeatherForecast | None = None
+    max_hourly_intensity_mmh: float | None = Field(default=None, ge=0)
     retrieved_at: datetime
     freshness: WeatherFreshness
     stale_after_minutes: int

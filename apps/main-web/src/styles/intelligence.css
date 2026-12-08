@@ -466,3 +466,118 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase 2 Flood Intelligence helpers                                  */
+/* ------------------------------------------------------------------ */
+
+.rq-flood-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rq-space-2);
+}
+
+.rq-flood-select {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--rq-text-faint);
+  font-size: var(--rq-text-2xs);
+}
+
+.rq-flood-select select {
+  padding: 5px 8px;
+  border: 1px solid var(--rq-line-strong);
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-bg-raised);
+  color: var(--rq-text);
+  font-size: var(--rq-text-xs);
+}
+
+.rq-intel-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rq-space-3);
+}
+
+.rq-flood-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rq-text-secondary);
+  font-size: var(--rq-text-xs);
+  cursor: pointer;
+}
+
+.rq-intel-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rq-space-3);
+  font-size: var(--rq-text-2xs);
+  color: var(--rq-text-muted);
+}
+
+.rq-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rq-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.rq-swatch--critical {
+  background: #b93838;
+}
+
+.rq-swatch--high {
+  background: #cf7373;
+}
+
+.rq-swatch--moderate {
+  background: #d3a04a;
+}
+
+.rq-swatch--low {
+  background: #68c4e2;
+}
+
+.rq-swatch--insufficient {
+  background: #8f9eb0;
+}
+
+.rq-flood-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rq-space-4);
+}
+
+.rq-flood-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--rq-space-2);
+  flex: 0 0 auto;
+}
+
+.rq-intel-list-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--rq-space-3);
+  padding: 8px 10px;
+  border: 1px solid var(--rq-line);
+  border-radius: var(--rq-radius-sm);
+  background: var(--rq-bg-raised);
+}
+
+.rq-intel-bullets {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--rq-text-muted);
+  font-size: var(--rq-text-xs);
+  line-height: 1.55;
+}

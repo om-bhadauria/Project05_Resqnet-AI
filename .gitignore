@@ -107,4 +107,5 @@ data/satellite/
 satellite_data/
 storage_root/
 
-
+# Build artifacts
+apps/main-web/dist-globe/

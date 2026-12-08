@@ -140,6 +140,7 @@ class Settings:
     weather_stale_after_minutes: int = 60
     weather_cache_ttl_seconds: int = 60
     weather_cache_max_entries: int = 128
+    weather_api_key: str = field(default="", repr=False)
     rate_limit_enabled: bool = True
     rate_limit_window_seconds: int = 60
     rate_limit_default_requests: int = 240
@@ -235,6 +236,21 @@ class Settings:
     fcm_project_id: str = ""
     fcm_credentials_path: str = field(default="", repr=False)
     rate_limit_alert_requests: int = 15
+    # Phase 2 Flood Intelligence thresholds (heuristic advisory; never auto-sends notifications).
+    rate_limit_flood_assess_requests: int = 30
+    flood_alert_high_threshold: float = 0.50
+    flood_alert_critical_threshold: float = 0.75
+    flood_alert_min_confidence: float = 0.45
+    flood_alert_dedupe_minutes: int = 60
+    # Phase 4 Safe Routing & Emergency Route Planning (disabled by default;
+    # operator must explicitly configure OSRM or OpenRouteService server-side).
+    routing_provider: str = "disabled"
+    routing_base_url: str = ""
+    routing_api_key: str = field(default="", repr=False)
+    routing_timeout_seconds: float = 10.0
+    routing_max_alternatives: int = 3
+    routing_max_waypoints: int = 5
+    rate_limit_routing_requests: int = 20
 
     @property
     def is_production(self) -> bool:
@@ -367,6 +383,27 @@ class Settings:
         if satellite_cdse_max_retries > 10:
             raise RuntimeError("RESQNET_CDSE_MAX_RETRIES must be at most 10.")
 
+        routing_provider = os.getenv("RESQNET_ROUTING_PROVIDER", "disabled").strip().lower()
+        if routing_provider not in {"disabled", "osrm", "openrouteservice"}:
+            raise RuntimeError(
+                "RESQNET_ROUTING_PROVIDER must be disabled, osrm, or openrouteservice."
+            )
+        routing_base_url = os.getenv("RESQNET_ROUTING_BASE_URL", "").strip().rstrip("/")
+        if routing_base_url:
+            parsed_routing = urlparse(routing_base_url)
+            if parsed_routing.scheme not in {"http", "https"} or not parsed_routing.netloc:
+                raise RuntimeError("RESQNET_ROUTING_BASE_URL must be an HTTP(S) URL.")
+        routing_api_key = os.getenv("RESQNET_ROUTING_API_KEY", "").strip()
+        routing_timeout_seconds = float(os.getenv("RESQNET_ROUTING_TIMEOUT_SECONDS", "10"))
+        if routing_timeout_seconds <= 0:
+            raise RuntimeError("RESQNET_ROUTING_TIMEOUT_SECONDS must be positive.")
+        routing_max_alternatives = _env_int("RESQNET_ROUTING_MAX_ALTERNATIVES", 3, 1)
+        if routing_max_alternatives > 5:
+            raise RuntimeError("RESQNET_ROUTING_MAX_ALTERNATIVES must be at most 5.")
+        routing_max_waypoints = _env_int("RESQNET_ROUTING_MAX_WAYPOINTS", 5, 2)
+        if routing_max_waypoints > 10:
+            raise RuntimeError("RESQNET_ROUTING_MAX_WAYPOINTS must be at most 10.")
+
         storage_enabled = _env_flag("RESQNET_STORAGE_ENABLED", True)
         storage_root = _storage_root_from_environment()
         storage_quota_bytes = _env_int("RESQNET_STORAGE_QUOTA_GIB", 20, 1) * GIB
@@ -411,6 +448,7 @@ class Settings:
             weather_stale_after_minutes=weather_stale_after_minutes,
             weather_cache_ttl_seconds=_env_int("RESQNET_WEATHER_CACHE_TTL_SECONDS", 60, 0),
             weather_cache_max_entries=_env_int("RESQNET_WEATHER_CACHE_MAX_ENTRIES", 128, 0),
+            weather_api_key=os.getenv("WEATHER_API_KEY", "").strip(),
             rate_limit_enabled=_env_flag("RESQNET_RATE_LIMIT_ENABLED", True),
             rate_limit_window_seconds=_env_int("RESQNET_RATE_LIMIT_WINDOW_SECONDS", 60, 1),
             rate_limit_default_requests=_env_int("RESQNET_RATE_LIMIT_DEFAULT_REQUESTS", 240, 1),
@@ -513,4 +551,28 @@ class Settings:
             fcm_project_id=os.getenv("RESQNET_FCM_PROJECT_ID", "").strip(),
             fcm_credentials_path=os.getenv("RESQNET_FCM_CREDENTIALS_PATH", "").strip(),
             rate_limit_alert_requests=_env_int("RESQNET_RATE_LIMIT_ALERT_REQUESTS", 15, 1),
+            rate_limit_flood_assess_requests=_env_int(
+                "RESQNET_RATE_LIMIT_FLOOD_ASSESS_REQUESTS", 30, 1
+            ),
+            flood_alert_high_threshold=float(
+                os.getenv("RESQNET_FLOOD_ALERT_HIGH_THRESHOLD", "0.50")
+            ),
+            flood_alert_critical_threshold=float(
+                os.getenv("RESQNET_FLOOD_ALERT_CRITICAL_THRESHOLD", "0.75")
+            ),
+            flood_alert_min_confidence=float(
+                os.getenv("RESQNET_FLOOD_ALERT_MIN_CONFIDENCE", "0.45")
+            ),
+            flood_alert_dedupe_minutes=_env_int(
+                "RESQNET_FLOOD_ALERT_DEDUPE_MINUTES", 60, 1
+            ),
+            routing_provider=routing_provider,
+            routing_base_url=routing_base_url,
+            routing_api_key=routing_api_key,
+            routing_timeout_seconds=routing_timeout_seconds,
+            routing_max_alternatives=routing_max_alternatives,
+            routing_max_waypoints=routing_max_waypoints,
+            rate_limit_routing_requests=_env_int(
+                "RESQNET_RATE_LIMIT_ROUTING_REQUESTS", 20, 1
+            ),
         )

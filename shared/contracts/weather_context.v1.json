@@ -83,6 +83,22 @@
             "note": { "type": "string" }
           }
         },
+        "recent_rainfall": {
+          "type": ["object", "null"],
+          "description": "Provider model trailing 24h precipitation accumulation. Not a physical gauge observation.",
+          "required": ["start", "end", "hours_count", "precipitation_sum_mm", "data_kind", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "start": { "type": "string", "format": "date-time" },
+            "end": { "type": "string", "format": "date-time" },
+            "hours_count": { "type": "integer", "minimum": 1, "maximum": 24 },
+            "precipitation_sum_mm": { "type": "number", "minimum": 0 },
+            "max_hourly_mmh": { "type": ["number", "null"], "minimum": 0 },
+            "average_humidity_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "data_kind": { "type": "string", "const": "model_past_24h" },
+            "note": { "type": "string" }
+          }
+        },
         "forecast": {
           "type": ["object", "null"],
           "description": "Provider model forecast for the next hours. Not an observed measurement.",
@@ -92,6 +108,9 @@
             "start": { "type": "string", "format": "date-time" },
             "end": { "type": "string", "format": "date-time" },
             "precipitation_sum_mm": { "type": "number", "minimum": 0 },
+            "precipitation_12h_mm": { "type": ["number", "null"], "minimum": 0 },
+            "max_hourly_mmh": { "type": ["number", "null"], "minimum": 0 },
+            "horizon_hours": { "type": ["integer", "null"], "minimum": 1 },
             "max_probability_percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
             "temperature_min_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
             "temperature_max_c": { "type": ["number", "null"], "minimum": -100, "maximum": 80 },
@@ -100,6 +119,7 @@
             "note": { "type": "string" }
           }
         },
+        "max_hourly_intensity_mmh": { "type": ["number", "null"], "minimum": 0 },
         "retrieved_at": { "type": "string", "format": "date-time" },
         "freshness": {
           "type": "string",

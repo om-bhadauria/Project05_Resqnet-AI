@@ -39,6 +39,14 @@ def seed_demo_data(session: Session, demo_password: str) -> None:
                 RescueTeamModel(id="30000000-0000-4000-8000-000000000003", organization_id=DEMO_ORGANIZATION_ID, name="Foxtrot-03", capability="Medical support", availability="available", is_demo=True),
             ]
         )
+    from app.hospitals.seed import seed_demo_facilities
+    from app.shelters.seed import seed_demo_shelters
+    from app.resources.seed import seed_demo_resources
+
+    seed_demo_facilities(session, DEMO_ORGANIZATION_ID)
+    seed_demo_shelters(session, DEMO_ORGANIZATION_ID)
+    session.flush()
+    seed_demo_resources(session, DEMO_ORGANIZATION_ID)
     if session.scalar(select(IncidentModel.id).limit(1)) is not None:
         return
     session.add_all(

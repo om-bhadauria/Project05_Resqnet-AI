@@ -256,3 +256,50 @@ export function publicCategoryLabel(record: PublicIncident): string {
 export function shortIncidentId(id: string): string {
   return id.length > 8 ? id.slice(0, 8) : id;
 }
+
+export interface PublicRescueSummary {
+  total_tasks: number;
+  active_tasks: number;
+  completed_tasks: number;
+  cancelled_tasks: number;
+  rejected_tasks: number;
+  tasks_by_status: Record<string, number>;
+  tasks_by_priority: Record<string, number>;
+  teams_total: number;
+  teams_available: number;
+  teams_assigned: number;
+  teams_unavailable: number;
+  active_incident_count: number;
+  demo_tasks: number;
+  operational_tasks: number;
+  computed_at: string;
+  disclaimer: string;
+}
+
+export function formatRescueSummaryMetrics(summary: PublicRescueSummary | null): {
+  activeTasks: string;
+  completedTasks: string;
+  unitsStatus: string;
+  coordinatedIncidents: string;
+  classificationNote: string;
+  computedAtLabel: string;
+} {
+  if (!summary) {
+    return {
+      activeTasks: "Unavailable",
+      completedTasks: "Unavailable",
+      unitsStatus: "Unavailable",
+      coordinatedIncidents: "Unavailable",
+      classificationNote: "Read-only summary unavailable",
+      computedAtLabel: "Not loaded",
+    };
+  }
+  return {
+    activeTasks: String(summary.active_tasks),
+    completedTasks: String(summary.completed_tasks),
+    unitsStatus: `${summary.teams_available} available / ${summary.teams_assigned} assigned (${summary.teams_total} total)`,
+    coordinatedIncidents: String(summary.active_incident_count),
+    classificationNote: `${summary.operational_tasks} operational · ${summary.demo_tasks} demo`,
+    computedAtLabel: formatTimestamp(summary.computed_at),
+  };
+}

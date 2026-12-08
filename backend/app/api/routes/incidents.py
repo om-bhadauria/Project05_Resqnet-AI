@@ -66,7 +66,7 @@ def review_queue(
     history: str | None = None,
     q: str | None = None,
     session: Session = Depends(get_session),
-    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator", "coordinator", "administrator")),
 ) -> IncidentListEnvelope:
     return IncidentListEnvelope(
         data=SqlAlchemyIncidentRepository(session).list_for_organization(
@@ -127,7 +127,7 @@ def get_incident_timeline(
     incident_id: UUID,
     request: Request,
     session: Session = Depends(get_session),
-    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator", "coordinator", "administrator")),
 ) -> IncidentTimelineEnvelope:
     return IncidentTimelineEnvelope(
         data=incident_timeline(session, incident_id, user.organization_id),
@@ -170,7 +170,7 @@ def transition_observed_status(
     payload: ObservedStatusTransitionRequest,
     request: Request,
     session: Session = Depends(get_session),
-    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator", "coordinator", "administrator")),
 ) -> IncidentEnvelope:
     data = SqlAlchemyIncidentRepository(session).change_observed_status(incident_id, payload.status, payload.reason, user)
     commit_or_raise(session)
@@ -262,7 +262,7 @@ def incident_audit(
     incident_id: UUID,
     request: Request,
     session: Session = Depends(get_session),
-    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator", "coordinator", "administrator")),
 ) -> AuditListEnvelope:
     events = SqlAlchemyIncidentRepository(session).audit_events(
         incident_id,
@@ -279,7 +279,7 @@ def get_incident_satellite_evidence(
     incident_id: UUID,
     request: Request,
     session: Session = Depends(get_session),
-    user: UserModel = Depends(require_roles("verifier", "rescue_operator")),
+    user: UserModel = Depends(require_roles("verifier", "rescue_operator", "coordinator", "administrator")),
 ) -> IncidentSatelliteEvidenceEnvelope:
     from datetime import timezone
     from fastapi import HTTPException

@@ -63,10 +63,15 @@ test("only the implemented pages are enabled and routable", () => {
     ["Weather Intelligence", "/weather"],
     ["Cyclone Monitoring", "/cyclone"],
     ["Earthquake Monitoring", "/earthquake"],
+    ["Flood Intelligence", "/flood"],
     ["Wildfire Monitoring", "/wildfire"],
     ["Satellite Intelligence", "/satellite"],
     ["AI Risk Analysis", "/risk"],
     ["Incident Management", "/incidents"],
+    ["Safe Route Planning", "/routes"],
+    ["Hospitals & Medical", "/hospitals"],
+    ["Shelters & Safe Zones", "/shelters"],
+    ["Emergency Resources", "/resources"],
     ["Analytics & Insights", "/analytics"],
     ["Reports & History", "/reports"],
     ["Data Sources", "/sources"],
@@ -75,7 +80,7 @@ test("only the implemented pages are enabled and routable", () => {
 
 test("every disabled module has no path and cannot navigate", () => {
   const disabled = nav.allNavItems().filter((item) => !item.enabled);
-  assert.equal(disabled.length, 7);
+  assert.equal(disabled.length, 2);
 
   for (const item of disabled) {
     assert.equal(item.path, "", `${item.label} must not carry a route`);
@@ -94,10 +99,15 @@ test("selecting an enabled module always returns its route", () => {
     "/map",
     "/events",
     "/incidents",
+    "/routes",
+    "/hospitals",
+    "/shelters",
+    "/resources",
     "/sources",
     "/weather",
     "/earthquake",
     "/cyclone",
+    "/flood",
     "/wildfire",
     "/satellite",
     "/analytics",
@@ -130,20 +140,28 @@ test("page titles cover the implemented pages and the alias", () => {
     "/cyclone",
     "/earthquake",
     "/events",
+    "/flood",
     "/geospatial",
+    "/hospitals",
     "/incidents",
     "/map",
     "/operator",
     "/overview",
     "/reports",
+    "/resources",
     "/risk",
+    "/routes",
     "/satellite",
+    "/shelters",
     "/sources",
     "/weather",
     "/wildfire",
   ]);
   assert.equal(nav.isPagePath("/events"), true);
   assert.equal(nav.isPagePath("/geospatial"), true);
+  assert.equal(nav.isPagePath("/hospitals"), true);
+  assert.equal(nav.isPagePath("/shelters"), true);
+  assert.equal(nav.isPagePath("/resources"), true);
   assert.equal(nav.isPagePath("/incidents"), true);
   assert.equal(nav.isPagePath("/sources"), true);
   assert.equal(nav.isPagePath("/overview"), true);
@@ -151,6 +169,7 @@ test("page titles cover the implemented pages and the alias", () => {
   assert.equal(nav.isPagePath("/weather"), true);
   assert.equal(nav.isPagePath("/earthquake"), true);
   assert.equal(nav.isPagePath("/cyclone"), true);
+  assert.equal(nav.isPagePath("/flood"), true);
   assert.equal(nav.isPagePath("/wildfire"), true);
   assert.equal(nav.isPagePath("/analytics"), true);
   assert.equal(nav.isPagePath("/reports"), true);

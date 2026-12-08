@@ -10,6 +10,7 @@ import {
   PUBLIC_SAFETY_NOTE,
   PUBLIC_VERIFICATION_STATUSES,
   filterPublicIncidents,
+  formatRescueSummaryMetrics,
   hasPublishedCoordinates,
   locationPrecisionLabel,
   publicCategoryLabel,
@@ -27,6 +28,7 @@ import {
   summarizePublicIncidents,
   type PublicIncident,
   type PublicIncidentFilters,
+  type PublicRescueSummary,
 } from "../lib/publicIncidents";
 import type { Envelope } from "../lib/types";
 import StatePanel from "../components/StatePanel";
@@ -39,6 +41,8 @@ export default function IncidentsPage() {
   const [publicRecords, setPublicRecords] = useState<PublicIncident[]>([]);
   const [publicState, setPublicState] = useState<LoadState>("loading");
   const [publicError, setPublicError] = useState<string | null>(null);
+  const [rescueSummary, setRescueSummary] = useState<PublicRescueSummary | null>(null);
+  const [rescueSummaryError, setRescueSummaryError] = useState<string | null>(null);
   const [publicFilters, setPublicFilters] =
     useState<PublicIncidentFilters>(EMPTY_PUBLIC_FILTERS);
   const [publicSearchDraft, setPublicSearchDraft] = useState("");
@@ -60,20 +64,39 @@ export default function IncidentsPage() {
     [visiblePublicRecords, publicSelectedId],
   );
 
+  const rescueMetrics = useMemo(
+    () => formatRescueSummaryMetrics(rescueSummary),
+    [rescueSummary],
+  );
+
   const loadPublicFeed = useCallback(
     async (signal?: AbortSignal) => {
       setPublicState("loading");
       setPublicError(null);
+      setRescueSummaryError(null);
       try {
-        const envelope = await data.client.get<Envelope<PublicIncident[]>>(
-          "/incidents",
-          { signal },
-        );
-        setPublicRecords(envelope.data);
+        const [envelope, summaryResult] = await Promise.allSettled([
+          data.client.get<Envelope<PublicIncident[]>>("/incidents", { signal }),
+          data.client.get<Envelope<PublicRescueSummary>>(
+            "/rescue-tasks/public-summary",
+            { signal },
+          ),
+        ]);
+        if (summaryResult.status === "fulfilled") {
+          setRescueSummary(summaryResult.value.data);
+        } else if (!isAbortError(summaryResult.reason)) {
+          setRescueSummary(null);
+          setRescueSummaryError("Coordination summary unavailable.");
+        }
+        if (envelope.status === "rejected") {
+          throw envelope.reason;
+        }
+        const feedData = envelope.value.data;
+        setPublicRecords(feedData);
         setPublicSelectedId((current) =>
-          current && envelope.data.some((record) => record.id === current)
+          current && feedData.some((record) => record.id === current)
             ? current
-            : envelope.data[0]?.id ?? null,
+            : feedData[0]?.id ?? null,
         );
         setPublicState("ready");
       } catch (caught) {
@@ -178,6 +201,39 @@ export default function IncidentsPage() {
           <span className="rq-metric-note">Seeded practice records</span>
         </div>
       </section>
+
+      <section className="rq-metrics" aria-label="Operational rescue coordination summary (read-only)">
+        <div className="rq-metric">
+          <span className="rq-metric-label">Active rescue tasks</span>
+          <strong className="rq-metric-value">{rescueMetrics.activeTasks}</strong>
+          <span className="rq-metric-note">{rescueMetrics.classificationNote}</span>
+        </div>
+        <div className="rq-metric">
+          <span className="rq-metric-label">Completed tasks</span>
+          <strong className="rq-metric-value">{rescueMetrics.completedTasks}</strong>
+          <span className="rq-metric-note">Read-only organization totals</span>
+        </div>
+        <div className="rq-metric">
+          <span className="rq-metric-label">Rescue units (redacted)</span>
+          <strong className="rq-metric-value">{rescueSummary ? `${rescueSummary.teams_available}/${rescueSummary.teams_total}` : "N/A"}</strong>
+          <span className="rq-metric-note">{rescueMetrics.unitsStatus}</span>
+        </div>
+        <div className="rq-metric">
+          <span className="rq-metric-label">Coordinated incidents</span>
+          <strong className="rq-metric-value">{rescueMetrics.coordinatedIncidents}</strong>
+          <span className="rq-metric-note">
+            {rescueSummaryError ?? `Updated ${rescueMetrics.computedAtLabel}`}
+          </span>
+        </div>
+      </section>
+
+      {rescueSummary && (
+        <p className="rq-page-footnote" role="note">
+          <strong>Rescue Coordination Summary (Read-Only):</strong>{" "}
+          {rescueSummary.disclaimer} Dispatch and roster editing happen strictly inside
+          the authorized Rescue Operations Console.
+        </p>
+      )}
 
       <form className="rq-filter-bar" role="search" onSubmit={submitPublicSearch}>
         <label className="rq-field rq-field--search">

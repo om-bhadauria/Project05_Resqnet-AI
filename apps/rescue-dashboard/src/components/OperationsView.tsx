@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
 import { AlertOperationsPanel } from "./AlertOperationsPanel";
+import { HospitalOperationsPanel } from "./HospitalOperationsPanel";
+import { ShelterOperationsPanel } from "./ShelterOperationsPanel";
+import { ResourceOperationsPanel } from "./ResourceOperationsPanel";
+import { RescueCoordinationPanel } from "./RescueCoordinationPanel";
+import { SafeRoutingPanel } from "./SafeRoutingPanel";
 import { loadIncidentSatelliteEvidence } from "../api";
 import {
   activeTaskForIncident,
@@ -27,8 +32,14 @@ import type {
   IncidentFilters,
   IncidentSatelliteContext,
   IncidentSortOption,
+  MedicalFacility,
   RescueTask,
+  RescueTaskOutcome,
+  RescueTaskPriority,
+  RescueTeamCreatePayload,
+  ShelterRecord,
   Team,
+  TeamAvailability,
   TimelineEvent,
   User,
   VerificationAction,
@@ -47,6 +58,10 @@ interface OperationsViewProps {
   tasks: RescueTask[];
   teamsLoaded: boolean;
   tasksLoaded: boolean;
+  hospitals?: MedicalFacility[];
+  hospitalsLoaded?: boolean;
+  shelters?: ShelterRecord[];
+  sheltersLoaded?: boolean;
   operationsError: string | null;
   timeline: TimelineEvent[];
   timelineError: string | null;
@@ -56,6 +71,7 @@ interface OperationsViewProps {
   isVerifying: boolean;
   isMutating: boolean;
   operationFeedback: string;
+  operationFeedbackTone?: "neutral" | "error";
   authFeedback: string | null;
   isVerifier: boolean;
   isOperator: boolean;
@@ -65,12 +81,50 @@ interface OperationsViewProps {
   onRetryTimeline: () => void;
   onReviewReasonChange: (value: string) => void;
   onApplyVerification: (action: VerificationAction) => void;
-  onAssignTeam: (team: Team) => void;
+  onAssignTeam: (team: Team, explicitTaskId?: string) => void;
+  onCreateTask: (payload: {
+    incidentId: string;
+    title: string;
+    priority: RescueTaskPriority;
+    reason: string;
+    description?: string;
+    initialStatus?: "draft" | "pending";
+    teamId?: string;
+  }) => Promise<boolean>;
   onUpdateTaskStatus: (
     taskId: string,
     status: string,
     reason: string,
-  ) => void;
+    options?: {
+      completion_notes?: string;
+      outcome?: RescueTaskOutcome;
+      expected_version?: number;
+    },
+  ) => Promise<boolean>;
+  onOverrideTaskPriority: (
+    taskId: string,
+    priority: RescueTaskPriority,
+    reason: string,
+    expectedVersion?: number,
+  ) => Promise<boolean>;
+  onCreateTeam: (payload: RescueTeamCreatePayload) => Promise<boolean>;
+  onChangeTeamAvailability: (
+    teamId: string,
+    availability: TeamAvailability,
+    reason: string,
+  ) => Promise<boolean>;
+  onAssociateTaskFacility: (
+    taskId: string,
+    destinationFacilityId: string | null,
+    reason: string,
+    expectedVersion?: number,
+  ) => Promise<boolean>;
+  onAssociateTaskShelter: (
+    taskId: string,
+    destinationShelterId: string | null,
+    reason: string,
+    expectedVersion?: number,
+  ) => Promise<boolean>;
   onRefresh: () => void;
   onSignOut: () => void;
   onReturnToCommandMap?: () => void;
@@ -89,6 +143,10 @@ export function OperationsView({
   tasks,
   teamsLoaded,
   tasksLoaded,
+  hospitals = [],
+  hospitalsLoaded = false,
+  shelters = [],
+  sheltersLoaded = false,
   operationsError,
   timeline,
   timelineError,
@@ -98,6 +156,7 @@ export function OperationsView({
   isVerifying,
   isMutating,
   operationFeedback,
+  operationFeedbackTone = "neutral",
   authFeedback,
   isVerifier,
   isOperator,
@@ -108,7 +167,13 @@ export function OperationsView({
   onReviewReasonChange,
   onApplyVerification,
   onAssignTeam,
+  onCreateTask,
   onUpdateTaskStatus,
+  onOverrideTaskPriority,
+  onCreateTeam,
+  onChangeTeamAvailability,
+  onAssociateTaskFacility,
+  onAssociateTaskShelter,
   onRefresh,
   onSignOut,
   onReturnToCommandMap,
@@ -117,8 +182,7 @@ export function OperationsView({
   const [filters, setFilters] = useState<IncidentFilters>(EMPTY_INCIDENT_FILTERS);
   const [sortBy, setSortBy] = useState<IncidentSortOption>("priority");
 
-  // Roster and timeline search/filter
-  const [teamSearch, setTeamSearch] = useState("");
+  // Roster and timeline filter
   const [timelineFilter, setTimelineFilter] = useState<"all" | "incident" | "task">("all");
 
   // Mobile segmented view state (for viewports < 1024px)
@@ -166,18 +230,6 @@ export function OperationsView({
   const filteredTimeline = useMemo(() => {
     return filterTimelineEvents(timeline, timelineFilter);
   }, [timeline, timelineFilter]);
-
-  // Filtered teams
-  const filteredTeams = useMemo(() => {
-    if (!teamSearch.trim()) return teams;
-    const query = teamSearch.toLowerCase().trim();
-    return teams.filter(
-      (t) =>
-        t.name.toLowerCase().includes(query) ||
-        t.capability.toLowerCase().includes(query) ||
-        t.availability.toLowerCase().includes(query),
-    );
-  }, [teams, teamSearch]);
 
   const rescueEligible = selectedIncident
     ? isRescueEligible(selectedIncident.verification_status)
@@ -987,257 +1039,74 @@ export function OperationsView({
             onRefreshIncidents={onRefresh}
           />
 
-          {/* Rescue Coordination Card (Rescue Operator Role) */}
-          {isOperator ? (
-            <article className="ops-panel-card rescue-coordination-card">
-              <div className="ops-panel-header">
-                <div>
-                  <span className="ops-panel-eyebrow">RESCUE COORDINATION</span>
-                  <h3 className="ops-panel-title">Task &amp; Team Operations</h3>
-                </div>
-                <span className="simulation-label">NO REAL DISPATCH</span>
-              </div>
+          {/* Rescue Coordination Card (Rescue Operator / Coordinator / Admin Roles) */}
+          <RescueCoordinationPanel
+            token={token}
+            selectedIncident={selectedIncident}
+            teams={teams}
+            tasks={tasks}
+            teamsLoaded={teamsLoaded}
+            tasksLoaded={tasksLoaded}
+            operationsError={operationsError}
+            isMutating={isMutating}
+            operationFeedback={operationFeedback}
+            operationFeedbackTone={operationFeedbackTone}
+            isOperator={isOperator}
+            userRole={sessionUser.role}
+            onAssignTeam={onAssignTeam}
+            onCreateTask={onCreateTask}
+            onUpdateTaskStatus={onUpdateTaskStatus}
+            onOverrideTaskPriority={onOverrideTaskPriority}
+            onCreateTeam={onCreateTeam}
+            onChangeTeamAvailability={onChangeTeamAvailability}
+          />
 
-              {/* Eligibility Notice */}
-              <div
-                className={`eligibility-notice ${
-                  !selectedIncident
-                    ? "neutral"
-                    : rescueEligible
-                      ? "eligible"
-                      : "ineligible"
-                }`}
-              >
-                <Icon name={rescueEligible ? "check" : "alert"} size={14} />
-                <span>
-                  {!selectedIncident
-                    ? "Select a corroborated or verified incident to coordinate rescue operations."
-                    : rescueEligible
-                      ? activeTask
-                        ? "Active task exists. Assigning an available team records a reassignment in audit history."
-                        : `Incident is ${displayLabel(
-                            selectedIncident.verification_status,
-                          )}. Eligible for rescue task creation.`
-                      : `Incident status is '${displayLabel(
-                          selectedIncident.verification_status,
-                        )}'. Only corroborated or verified incidents can receive rescue tasks.`}
-                </span>
-              </div>
+          {/* Phase 4 Safe Routing & Road Closure Assessment */}
+          <SafeRoutingPanel
+            token={token}
+            selectedIncident={selectedIncident}
+            activeTask={activeTask}
+            teams={teams}
+            isOperator={isOperator}
+            isVerifier={isVerifier}
+          />
 
-              {/* Team Roster with Search */}
-              <div className="team-roster-section">
-                <div className="roster-header">
-                  <h4>Organization Rescue Teams</h4>
-                  <span className="roster-count">{filteredTeams.length} units</span>
-                </div>
+          {/* Phase 5 Hospitals & Medical Infrastructure */}
+          <HospitalOperationsPanel
+            token={token}
+            hospitals={hospitals}
+            hospitalsLoaded={hospitalsLoaded}
+            selectedIncident={selectedIncident}
+            activeTask={activeTask}
+            isOperator={isOperator}
+            isMutating={isMutating}
+            onAssociateTaskFacility={onAssociateTaskFacility}
+          />
 
-                <div className="team-search-field">
-                  <Icon name="search" size={12} className="search-icon" />
-                  <input
-                    type="search"
-                    value={teamSearch}
-                    onChange={(e) => setTeamSearch(e.target.value)}
-                    placeholder="Search teams by name or capability…"
-                    aria-label="Search rescue teams"
-                  />
-                  {teamSearch && (
-                    <button
-                      type="button"
-                      className="clear-search-btn"
-                      onClick={() => setTeamSearch("")}
-                    >
-                      <Icon name="close" size={11} />
-                    </button>
-                  )}
-                </div>
+          {/* Phase 6 Shelters & Safe Zones */}
+          <ShelterOperationsPanel
+            token={token}
+            shelters={shelters}
+            sheltersLoaded={sheltersLoaded}
+            selectedIncident={selectedIncident}
+            activeTask={activeTask}
+            isOperator={isOperator}
+            isMutating={isMutating}
+            onAssociateTaskShelter={onAssociateTaskShelter}
+          />
 
-                {!teamsLoaded && !operationsError && (
-                  <p className="muted-text">Loading rescue team roster from backend…</p>
-                )}
-
-                {operationsError && !teamsLoaded && (
-                  <p className="ops-error-text">{operationsError}</p>
-                )}
-
-                <div className="team-roster-list">
-                  {filteredTeams.map((team) => {
-                    const assignedToThis = activeTask?.assigned_team_id === team.id;
-                    const canAssign =
-                      rescueEligible && team.availability === "available" && !assignedToThis;
-
-                    return (
-                      <div className="team-card" key={team.id}>
-                        <div className="team-header-row">
-                          <div>
-                            <strong className="team-name">{team.name}</strong>
-                            <span className="team-cap">{team.capability}</span>
-                          </div>
-                          <span className={`availability-pill ${team.availability}`}>
-                            {displayLabel(team.availability)}
-                          </span>
-                        </div>
-
-                        <div className="team-action-row">
-                          {team.is_demo && <span className="mini-badge demo">DEMO</span>}
-                          <button
-                            type="button"
-                            className="team-assign-btn"
-                            disabled={isMutating || !canAssign}
-                            onClick={() => onAssignTeam(team)}
-                            title={
-                              canAssign
-                                ? activeTask
-                                  ? "Reassign the active coordination task to this team"
-                                  : "Create a coordination task and assign this team"
-                                : "Only available units on a corroborated or verified incident can be assigned"
-                            }
-                          >
-                            {!rescueEligible
-                              ? "Ineligible"
-                              : assignedToThis
-                                ? "Assigned"
-                                : team.availability !== "available"
-                                  ? "Unavailable"
-                                  : activeTask
-                                    ? "Reassign Unit"
-                                    : "Assign Unit"}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Task Records & Status Progression */}
-              <div className="task-records-section">
-                <div className="roster-header">
-                  <h4>Coordination Tasks</h4>
-                  <span className="roster-count">{tasks.length} total</span>
-                </div>
-
-                {!tasksLoaded && !operationsError && (
-                  <p className="muted-text">Loading task records from backend…</p>
-                )}
-
-                {tasksLoaded && tasks.length === 0 && (
-                  <p className="muted-text">No coordination tasks recorded yet.</p>
-                )}
-
-                <div className="task-cards-list">
-                  {tasks.map((task) => (
-                    <div key={task.id} className="task-card">
-                      <div className="task-header-row">
-                        <strong className="task-title">{task.title}</strong>
-                        <span className={`task-status-pill ${task.status}`}>
-                          {displayLabel(task.status)}
-                        </span>
-                      </div>
-
-                      <div className="task-meta-line">
-                        <span>Unit: {teamName(teams, task.assigned_team_id)}</span>
-                        <span>· {displayLabel(task.priority)} priority</span>
-                        {task.is_demo ? (
-                          <span className="mini-badge demo">DEMO</span>
-                        ) : (
-                          <span className="mini-badge operational">OPERATIONAL</span>
-                        )}
-                      </div>
-
-                      <div className="task-actions-row">
-                        {task.status === "assigned" && (
-                          <>
-                            <button
-                              type="button"
-                              className="task-action-btn start"
-                              disabled={isMutating}
-                              onClick={() =>
-                                onUpdateTaskStatus(
-                                  task.id,
-                                  "in_progress",
-                                  "Operator initiated task execution.",
-                                )
-                              }
-                            >
-                              <Icon name="pulse" size={12} /> Start
-                            </button>
-                            <button
-                              type="button"
-                              className="task-action-btn cancel"
-                              disabled={isMutating}
-                              onClick={() =>
-                                onUpdateTaskStatus(
-                                  task.id,
-                                  "cancelled",
-                                  "Operator cancelled task.",
-                                )
-                              }
-                            >
-                              <Icon name="close" size={12} /> Cancel
-                            </button>
-                          </>
-                        )}
-                        {task.status === "in_progress" && (
-                          <>
-                            <button
-                              type="button"
-                              className="task-action-btn complete"
-                              disabled={isMutating}
-                              onClick={() =>
-                                onUpdateTaskStatus(
-                                  task.id,
-                                  "completed",
-                                  "Operator confirmed task completion.",
-                                )
-                              }
-                            >
-                              <Icon name="check" size={12} /> Complete
-                            </button>
-                            <button
-                              type="button"
-                              className="task-action-btn cancel"
-                              disabled={isMutating}
-                              onClick={() =>
-                                onUpdateTaskStatus(
-                                  task.id,
-                                  "cancelled",
-                                  "Operator cancelled task.",
-                                )
-                              }
-                            >
-                              <Icon name="close" size={12} /> Cancel
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {operationFeedback && (
-                <div className="ops-feedback-banner neutral">
-                  <Icon name="shield" size={13} />
-                  <span>{operationFeedback}</span>
-                </div>
-              )}
-            </article>
-          ) : (
-            <article className="ops-panel-card role-separation-card">
-              <div className="ops-panel-header">
-                <div className="title-with-icon">
-                  <Icon name="team" size={16} />
-                  <h3 className="ops-panel-title">Rescue Coordination</h3>
-                </div>
-                <span className="state-chip neutral">OPERATOR ONLY</span>
-              </div>
-              <p className="role-separation-text">
-                Team assignment and coordination task status transitions are restricted to the{" "}
-                <strong>rescue-operator</strong> role. This <strong>verifier</strong> session can review
-                incidents, verify evidence, and record verification state transitions.
-              </p>
-            </article>
-          )}
+          {/* Phase 7 Emergency Resources Management */}
+          <ResourceOperationsPanel
+            token={token}
+            userRole={sessionUser.role}
+            selectedIncident={selectedIncident}
+            activeTask={activeTask}
+            teams={teams}
+            hospitals={hospitals}
+            shelters={shelters}
+            isOperator={isOperator}
+            isVerifier={isVerifier}
+          />
 
           {/* Audit Timeline Card */}
           <article className="ops-panel-card timeline-card">

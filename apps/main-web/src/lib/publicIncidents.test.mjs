@@ -154,3 +154,32 @@ test("record mode and short id helpers keep the public row readable", () => {
   );
   assert.equal(publicHelpers.shortIncidentId("abc"), "abc");
 });
+
+test("formatRescueSummaryMetrics renders honest redacted summary or unavailable fallback", () => {
+  const unavailable = publicHelpers.formatRescueSummaryMetrics(null);
+  assert.equal(unavailable.activeTasks, "Unavailable");
+  assert.equal(unavailable.unitsStatus, "Unavailable");
+
+  const ready = publicHelpers.formatRescueSummaryMetrics({
+    total_tasks: 5,
+    active_tasks: 2,
+    completed_tasks: 3,
+    cancelled_tasks: 0,
+    rejected_tasks: 0,
+    tasks_by_status: { assigned: 2, completed: 3 },
+    tasks_by_priority: { high: 3, medium: 2 },
+    teams_total: 4,
+    teams_available: 2,
+    teams_assigned: 2,
+    teams_unavailable: 0,
+    active_incident_count: 2,
+    demo_tasks: 3,
+    operational_tasks: 2,
+    computed_at: "2026-12-06T18:00:00Z",
+    disclaimer: "Read-only summary",
+  });
+  assert.equal(ready.activeTasks, "2");
+  assert.equal(ready.completedTasks, "3");
+  assert.equal(ready.unitsStatus, "2 available / 2 assigned (4 total)");
+  assert.equal(ready.classificationNote, "2 operational · 3 demo");
+});

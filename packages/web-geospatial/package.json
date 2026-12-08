@@ -14,7 +14,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/**/*.test.ts"
+    "test": "node --test src/routing.test.mjs src/shelters.test.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.16.0",

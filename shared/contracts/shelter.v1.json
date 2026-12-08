@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RESQNET Emergency Shelters & Designated Safe Zones Contract v1",
+  "type": "object",
+  "version": "1.0.0",
+  "notes": [
+    "All coordinates use WGS84 decimal degrees (latitude [-90, 90], longitude [-180, 180]).",
+    "All timestamps use UTC ISO-8601 format.",
+    "Shelters (accommodation facilities) and safe zones (evacuation/assembly points) are modeled distinctly via location_kind.",
+    "Null capacity/occupancy counts indicate unknown/unreported capacity and MUST NEVER be coerced to zero.",
+    "Verification status, capacity verification, operational status, physical safety assessment, and modelled flood risk are strictly independent."
+  ],
+  "enums": {
+    "location_kind": ["shelter", "safe_zone"],
+    "facility_type": [
+      "government_shelter",
+      "relief_camp",
+      "community_shelter",
+      "designated_school_building",
+      "temporary_evacuation_center",
+      "emergency_assembly_point",
+      "designated_safe_zone",
+      "other_approved_location"
+    ],
+    "operational_status": [
+      "operational",
+      "limited_capacity",
+      "temporarily_unavailable",
+      "closed",
+      "unknown"
+    ],
+    "verification_status": [
+      "unverified",
+      "pending_verification",
+      "verified",
+      "rejected",
+      "needs_reverification"
+    ],
+    "capacity_verification_status": [
+      "unverified",
+      "verified",
+      "stale",
+      "unavailable"
+    ],
+    "capacity_freshness": ["current", "stale", "unknown"],
+    "capability_state": ["available", "unavailable", "unknown", "not_applicable"],
+    "essential_capability_keys": [
+      "drinking_water",
+      "toilets",
+      "electricity",
+      "food_availability",
+      "medical_support",
+      "first_aid",
+      "communication_connectivity",
+      "sleeping_arrangements",
+      "child_friendly_facilities",
+      "womens_facilities",
+      "disability_accessibility",
+      "wheelchair_accessibility",
+      "special_needs_accommodation",
+      "transportation_access"
+    ],
+    "provenance_source": [
+      "official_registry_import",
+      "manual_operator_entry",
+      "partner_shelter_feed",
+      "seeded_demo"
+    ]
+  }
+}

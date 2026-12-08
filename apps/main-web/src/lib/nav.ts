@@ -50,10 +50,15 @@ export type PagePath =
   | "/map"
   | "/events"
   | "/incidents"
+  | "/routes"
+  | "/hospitals"
+  | "/shelters"
+  | "/resources"
   | "/sources"
   | "/weather"
   | "/earthquake"
   | "/cyclone"
+  | "/flood"
   | "/wildfire"
   | "/analytics"
   | "/reports"
@@ -82,10 +87,15 @@ export const ENABLED_PATHS: ReadonlySet<string> = new Set<PagePath>([
   "/map",
   "/events",
   "/incidents",
+  "/routes",
+  "/hospitals",
+  "/shelters",
+  "/resources",
   "/sources",
   "/weather",
   "/earthquake",
   "/cyclone",
+  "/flood",
   "/wildfire",
   "/analytics",
   "/reports",
@@ -169,9 +179,9 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       item(
         "flood",
         "Flood Intelligence",
-        "",
+        "/flood",
         "flood",
-        "Hazard-specific flood intelligence pages are not implemented in this phase.",
+        "Observed flood events/reports, rainfall-backed heuristic risk cells, missing inputs, and satellite extent readiness.",
       ),
       item(
         "wildfire",
@@ -217,30 +227,30 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       item(
         "routes",
         "Safe Route Planning",
-        "",
+        "/routes",
         "route",
-        "Route planning is not implemented in this phase.",
+        "Evaluate road routes segment-by-segment against verified closures, corroborated incidents, satellite flood extents, and Flood Intelligence zones.",
       ),
       item(
         "hospitals",
         "Hospitals & Medical",
-        "",
+        "/hospitals",
         "hospital",
-        "Hospital integration is not implemented in this phase.",
+        "Verified hospitals, trauma centers, operational status, and bed/ICU capacity freshness.",
       ),
       item(
         "shelters",
         "Shelters & Safe Zones",
-        "",
+        "/shelters",
         "shelter",
-        "Shelter integration is not implemented in this phase.",
+        "Verified shelter and safe-zone capacity, service readiness, and flood context.",
       ),
       item(
         "resources",
         "Emergency Resources",
-        "",
+        "/resources",
         "resources",
-        "Emergency resource logistics are not implemented in this phase.",
+        "Organization supply catalog, storage locations, lot inventory, requests, allocations, and verified deliveries.",
       ),
     ],
   },
@@ -312,10 +322,15 @@ export const PAGE_TITLES: Record<PagePath, string> = {
   "/map": "Global Disaster Map",
   "/events": "Disaster Events",
   "/incidents": "Incident Management",
+  "/routes": "Safe Route Planning",
+  "/hospitals": "Hospitals & Medical",
+  "/shelters": "Shelters & Safe Zones",
+  "/resources": "Emergency Resources",
   "/sources": "Data Sources",
   "/weather": "Weather Intelligence",
   "/earthquake": "Earthquake Monitoring",
   "/cyclone": "Cyclone Monitoring",
+  "/flood": "Flood Intelligence",
   "/wildfire": "Wildfire Monitoring",
   "/analytics": "Analytics & Insights",
   "/reports": "Reports & History",

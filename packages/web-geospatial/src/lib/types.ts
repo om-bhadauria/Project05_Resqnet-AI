@@ -145,15 +145,23 @@ export interface AoiValidationResult {
 export type VerificationStatus = "unverified" | "under_review" | "corroborated" | "verified" | "rejected";
 
 /** Risk level values. */
-export type RiskLevel = "high" | "elevated" | "lower" | "unknown";
+export type RiskLevel =
+  | "high"
+  | "elevated"
+  | "lower"
+  | "unknown"
+  | "critical"
+  | "moderate"
+  | "low"
+  | "insufficient_data";
 
-/** Risk zone polygon for flood extent visualization. */
+/** Risk zone polygon for flood extent or reference-cell visualization. */
 export interface RiskZonePolygon {
   id: string;
   title: string;
-  riskLevel: "high" | "elevated" | "lower" | "unknown";
+  riskLevel: RiskLevel;
   score: number;
-  confidence: "low" | "medium" | "high";
+  confidence: "low" | "medium" | "high" | "insufficient";
   depthEstimateCm: number | null;
   source: string;
   provenance: string;
@@ -296,4 +304,76 @@ export function summarizeAoi(geometry: AoiGeometry): AoiSummary | null {
       (bounds.south + bounds.north) / 2,
     ],
   };
+}
+
+export type SegmentHazardCategory =
+  | "verified_road_impact"
+  | "reported_obstruction"
+  | "predicted_flood_risk"
+  | "nearby_hazard_unconfirmed"
+  | "insufficient_data"
+  | "no_observed_hazard";
+
+export interface RouteSegmentOverlay {
+  segmentId: string;
+  routeIndex: number;
+  coordinates: number[][];
+  category: SegmentHazardCategory;
+  roadName?: string | null;
+  lengthKm: number;
+  riskScore: number;
+}
+
+export interface RouteAlternativeOverlay {
+  routeIndex: number;
+  routeId: string;
+  coordinates: number[][];
+  classification: string;
+  isSelected: boolean;
+  isRecommended: boolean;
+}
+
+export interface RoutePointMarker {
+  id: string;
+  role: "origin" | "destination" | "waypoint";
+  label: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface RoadClosureOverlay {
+  id: string;
+  title: string;
+  closureType: string;
+  verificationStatus: string;
+  severity: string;
+  latitude: number;
+  longitude: number;
+  source: string;
+  observedAt: string;
+}
+
+export interface FacilityMarkerOverlay {
+  facilityId: string;
+  name: string;
+  facilityType: string;
+  verificationStatus: string;
+  operationalStatus: string;
+  emergencyDepartmentStatus: string;
+  latitude: number;
+  longitude: number;
+  isDemo?: boolean;
+}
+
+export interface ShelterMarkerOverlay {
+  shelterId: string;
+  name: string;
+  locationKind: "shelter" | "safe_zone";
+  facilityType: string;
+  verificationStatus: string;
+  operationalStatus: string;
+  physicalSafetyAssessed: boolean;
+  latitude: number;
+  longitude: number;
+  isDemo?: boolean;
 }

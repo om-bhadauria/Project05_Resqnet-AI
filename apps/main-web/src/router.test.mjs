@@ -40,6 +40,27 @@ test("satellite route is parsed as a known route", () => {
   assert.equal(route.isKnown, true);
 });
 
+test("hospitals route is parsed as a known route", () => {
+  const route = router.parseHash("#/hospitals");
+  assert.equal(route.path, "/hospitals");
+  assert.equal(route.isKnown, true);
+  assert.equal(router.documentTitle("/hospitals"), "Hospitals & Medical · RESQNET-AI");
+});
+
+test("shelters route is parsed as a known route", () => {
+  const route = router.parseHash("#/shelters");
+  assert.equal(route.path, "/shelters");
+  assert.equal(route.isKnown, true);
+  assert.equal(router.documentTitle("/shelters"), "Shelters & Safe Zones · RESQNET-AI");
+});
+
+test("resources route is parsed as a known route", () => {
+  const route = router.parseHash("#/resources");
+  assert.equal(route.path, "/resources");
+  assert.equal(route.isKnown, true);
+  assert.equal(router.documentTitle("/resources"), "Emergency Resources · RESQNET-AI");
+});
+
 test("toHref round-trips a path and optional query", () => {
   assert.equal(router.toHref("/overview"), "#/overview");
   const query = new URLSearchParams({ q: "heat wave" });
@@ -67,6 +88,10 @@ test("document titles are page-specific", () => {
   assert.equal(
     router.documentTitle("/cyclone"),
     "Cyclone Monitoring · RESQNET-AI",
+  );
+  assert.equal(
+    router.documentTitle("/flood"),
+    "Flood Intelligence · RESQNET-AI",
   );
   assert.equal(
     router.documentTitle("/wildfire"),

@@ -34,6 +34,32 @@ from app.incidents.repository import (
     InvalidIncidentTransitionError,
 )
 from app.incidents.seed import seed_demo_data
+from app.flood.repository import (
+    FloodStorageUnavailableError,
+    InvalidFloodQueryError,
+)
+from app.hospitals.exceptions import (
+    HospitalCapacityNotFoundError,
+    HospitalNotFoundError,
+    HospitalWorkflowError,
+    InvalidHospitalQueryError,
+)
+from app.shelters.exceptions import (
+    InvalidShelterQueryError,
+    ShelterCapacityNotFoundError,
+    ShelterNotFoundError,
+    ShelterWorkflowError,
+)
+from app.resources.exceptions import (
+    InventoryItemNotFoundError,
+    ResourceAllocationNotFoundError,
+    ResourceDispatchNotFoundError,
+    ResourceNotFoundError,
+    ResourceRequestNotFoundError,
+    ResourceValidationError,
+    ResourceWorkflowError,
+    StorageLocationNotFoundError,
+)
 from app.ingestion.http import HttpxHttpClient
 from app.ingestion.refresh import (
     InvalidRefreshRequestError,
@@ -46,7 +72,26 @@ from app.ingestion.refresh import (
 )
 from app.ingestion.registry import PROVIDER_IDS, build_all_adapters
 from app.ingestion.service import IngestionService
-from app.rescue_coordination.repository import RescueTaskNotFoundError, RescueWorkflowError
+from app.rescue_coordination.repository import (
+    InvalidRescueQueryError,
+    RescueTaskNotFoundError,
+    RescueTeamNotFoundError,
+    RescueWorkflowError,
+)
+from app.routing.providers import (
+    RoutingConfigurationError,
+    RoutingMalformedResponseError,
+    RoutingNoRouteFoundError,
+    RoutingProviderUnavailableError,
+    RoutingRateLimitError,
+    RoutingTimeoutError,
+)
+from app.routing.service import (
+    InvalidRoutingRequestError,
+    RoadClosureNotFoundError,
+    RouteAssessmentNotFoundError,
+    RoutingAuthorizationError,
+)
 from app.satellite.provider import (
     SatelliteAuthenticationError,
     SatelliteMalformedResponse,
@@ -351,10 +396,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(IncidentNotFoundError)
     @app.exception_handler(EvidenceNotFoundError)
     @app.exception_handler(RescueTaskNotFoundError)
+    @app.exception_handler(RescueTeamNotFoundError)
+    @app.exception_handler(RoadClosureNotFoundError)
+    @app.exception_handler(RouteAssessmentNotFoundError)
     @app.exception_handler(EventNotFoundError)
     @app.exception_handler(SourceNotFoundError)
     @app.exception_handler(RefreshJobNotFoundError)
     @app.exception_handler(SatelliteNotFoundError)
+    @app.exception_handler(HospitalNotFoundError)
+    @app.exception_handler(HospitalCapacityNotFoundError)
+    @app.exception_handler(ShelterNotFoundError)
+    @app.exception_handler(ShelterCapacityNotFoundError)
+    @app.exception_handler(ResourceNotFoundError)
+    @app.exception_handler(StorageLocationNotFoundError)
+    @app.exception_handler(InventoryItemNotFoundError)
+    @app.exception_handler(ResourceRequestNotFoundError)
+    @app.exception_handler(ResourceAllocationNotFoundError)
+    @app.exception_handler(ResourceDispatchNotFoundError)
     async def not_found_handler(
         request: Request,
         exc: LookupError,
@@ -488,6 +546,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(InvalidIncidentTransitionError)
     @app.exception_handler(RescueWorkflowError)
     @app.exception_handler(SatelliteWorkflowError)
+    @app.exception_handler(HospitalWorkflowError)
+    @app.exception_handler(ShelterWorkflowError)
+    @app.exception_handler(ResourceWorkflowError)
     async def conflict_handler(request: Request, exc: ValueError) -> JSONResponse:
         return _error_response(request, 409, "workflow_conflict", str(exc))
 
@@ -495,7 +556,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(InvalidEventQueryError)
     @app.exception_handler(InvalidSourceQueryError)
     @app.exception_handler(InvalidRefreshRequestError)
+    @app.exception_handler(InvalidFloodQueryError)
+    @app.exception_handler(InvalidRescueQueryError)
+    @app.exception_handler(InvalidRoutingRequestError)
     @app.exception_handler(SatelliteValidationError)
+    @app.exception_handler(InvalidHospitalQueryError)
+    @app.exception_handler(InvalidShelterQueryError)
+    @app.exception_handler(ResourceValidationError)
     async def query_error_handler(request: Request, exc: ValueError) -> JSONResponse:
         return _error_response(request, 422, "validation_error", str(exc))
 
@@ -724,6 +791,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "storage_error",
             "The storage operation failed.",
         )
+
+    @app.exception_handler(FloodStorageUnavailableError)
+    async def flood_storage_unavailable_handler(
+        request: Request, exc: FloodStorageUnavailableError
+    ) -> JSONResponse:
+        return _error_response(
+            request,
+            503,
+            "flood_storage_unavailable",
+            "Flood risk persistence table is not available yet; apply migrations first.",
+        )
+
+    @app.exception_handler(RoutingAuthorizationError)
+    async def routing_auth_handler(
+        request: Request, exc: RoutingAuthorizationError
+    ) -> JSONResponse:
+        return _error_response(request, 403, "forbidden", str(exc))
+
+    @app.exception_handler(RoutingConfigurationError)
+    async def routing_unconfigured_handler(
+        request: Request, exc: RoutingConfigurationError
+    ) -> JSONResponse:
+        return _error_response(request, 503, "routing_not_configured", str(exc))
+
+    @app.exception_handler(RoutingTimeoutError)
+    async def routing_timeout_handler(
+        request: Request, exc: RoutingTimeoutError
+    ) -> JSONResponse:
+        return _error_response(request, 504, "routing_timeout", str(exc))
+
+    @app.exception_handler(RoutingRateLimitError)
+    async def routing_rate_limit_handler(
+        request: Request, exc: RoutingRateLimitError
+    ) -> JSONResponse:
+        retry_after = exc.retry_after_seconds or 60
+        return _error_response(
+            request,
+            429,
+            "routing_rate_limited",
+            str(exc),
+            details=[{"field": "retry_after_seconds", "reason": str(retry_after)}],
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    @app.exception_handler(RoutingProviderUnavailableError)
+    @app.exception_handler(RoutingMalformedResponseError)
+    async def routing_provider_failure_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        return _error_response(request, 502, "routing_provider_error", str(exc))
+
+    @app.exception_handler(RoutingNoRouteFoundError)
+    async def routing_no_route_handler(
+        request: Request, exc: RoutingNoRouteFoundError
+    ) -> JSONResponse:
+        return _error_response(request, 422, "routing_no_route", str(exc))
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:

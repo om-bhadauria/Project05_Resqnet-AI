@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RESQNET Medical Facility & Capacity Contract v1",
+  "type": "object",
+  "version": "1.0.0",
+  "notes": [
+    "All geographic coordinates use WGS84 decimal degrees (latitude [-90, 90], longitude [-180, 180]).",
+    "All timestamps use UTC ISO-8601 format.",
+    "Facility verification_status and capacity_verification_status are strictly independent.",
+    "Null capacity metrics mean unknown or unreported capacity and MUST NEVER be coerced to zero."
+  ],
+  "enums": {
+    "facility_type": [
+      "hospital",
+      "clinic",
+      "trauma_center",
+      "field_hospital",
+      "medical_supply_hub",
+      "other"
+    ],
+    "operational_status": [
+      "operational",
+      "limited",
+      "temporarily_unavailable",
+      "closed",
+      "unknown"
+    ],
+    "emergency_department_status": [
+      "available",
+      "limited",
+      "diverting",
+      "unavailable",
+      "unknown"
+    ],
+    "verification_status": [
+      "unverified",
+      "pending_verification",
+      "verified",
+      "rejected",
+      "needs_reverification"
+    ],
+    "capacity_verification_status": [
+      "unverified",
+      "verified",
+      "stale",
+      "unavailable"
+    ],
+    "capacity_freshness": [
+      "current",
+      "stale",
+      "unknown"
+    ],
+    "ambulance_diversion_status": [
+      "accepting",
+      "limited",
+      "diverting",
+      "unknown"
+    ],
+    "provenance_source": [
+      "official_registry_import",
+      "manual_operator_entry",
+      "partner_facility_feed",
+      "seeded_demo"
+    ]
+  }
+}

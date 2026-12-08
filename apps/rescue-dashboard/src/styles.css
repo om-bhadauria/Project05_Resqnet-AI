@@ -5378,3 +5378,137 @@ code {
   .rq-app { display: block; }
   .rq-sidebar { display: none; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase 3 Rescue Coordination Extensions                              */
+/* ------------------------------------------------------------------ */
+
+.coord-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.coord-form,
+.inline-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.coord-form-row,
+.coord-filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+
+.coord-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.coord-field input,
+.coord-field select,
+.coord-field textarea,
+.coord-select-compact,
+.coord-input-compact,
+.inline-subpanel input,
+.inline-subpanel select,
+.inline-subpanel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.75rem;
+}
+
+.advisory-box {
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.advisory-disclaimer,
+.advisory-reasons,
+.task-note-text,
+.history-line {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: rgba(203, 213, 225, 0.88);
+  margin: 0;
+}
+
+.advisory-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.advisory-match-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ops-feedback-banner.error {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.35);
+  color: #fecaca;
+}
+
+.secondary-btn {
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.secondary-btn:hover {
+  background: rgba(51, 65, 85, 0.85);
+}
+
+.coord-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.audit-drawer {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 0.72rem;
+}
+
+.history-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.load-more-tasks-btn {
+  width: 100%;
+  margin-top: 8px;
+}

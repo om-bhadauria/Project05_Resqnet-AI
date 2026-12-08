@@ -63,6 +63,7 @@ class ProviderHour:
     wind_speed_kmh: float | None = None
     wind_direction_deg: float | None = None
     weather_code: int | None = None
+    humidity_percent: float | None = None
 
 
 @dataclass(frozen=True)
@@ -102,9 +103,10 @@ class OpenMeteoProvider:
                 "weather_code,cloud_cover,precipitation,rain,showers"
             ),
             "hourly": (
-                "temperature_2m,precipitation,precipitation_probability,"
+                "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,"
                 "wind_speed_10m,wind_direction_10m,weather_code"
             ),
+            "past_hours": "24",
             "forecast_hours": "12",
             "timezone": "UTC",
             "wind_speed_unit": "kmh",
@@ -225,6 +227,7 @@ def _parse_hourly(value: object) -> tuple[ProviderHour, ...]:
 
     optional_series = {
         "temperature_2m": _optional_series(value, "temperature_2m", len(times)),
+        "relative_humidity_2m": _optional_series(value, "relative_humidity_2m", len(times)),
         "wind_speed_10m": _optional_series(value, "wind_speed_10m", len(times)),
         "wind_direction_10m": _optional_series(value, "wind_direction_10m", len(times)),
         "weather_code": _optional_series(value, "weather_code", len(times)),
@@ -235,6 +238,7 @@ def _parse_hourly(value: object) -> tuple[ProviderHour, ...]:
         raw_precipitation = precipitation[index]
         raw_probability = probabilities[index] if isinstance(probabilities, list) else None
         raw_temperature = _series_value(optional_series["temperature_2m"], index)
+        raw_humidity = _series_value(optional_series["relative_humidity_2m"], index)
         raw_wind_speed = _series_value(optional_series["wind_speed_10m"], index)
         raw_wind_direction = _series_value(optional_series["wind_direction_10m"], index)
         raw_weather_code = _series_value(optional_series["weather_code"], index)
@@ -269,6 +273,7 @@ def _parse_hourly(value: object) -> tuple[ProviderHour, ...]:
                     numeric_type=float,
                 ),
                 weather_code=_parse_optional_code(raw_weather_code),
+                humidity_percent=_parse_optional_percent(raw_humidity),
             )
         )
     return tuple(sorted(hours, key=lambda hour: hour.time))

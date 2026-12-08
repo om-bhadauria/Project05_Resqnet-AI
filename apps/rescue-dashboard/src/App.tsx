@@ -4,18 +4,25 @@ import {
   ApiError,
   apiBaseUrl,
   assignTask,
+  associateTaskFacility,
+  associateTaskShelter,
   changeTaskStatus,
+  changeTeamAvailability,
   createDemoSession,
   createTask,
+  createTeam,
   loadAllEvents,
+  loadHospitals as fetchHospitals,
   loadQueue as fetchQueue,
   loadRefreshStatus,
   loadSatelliteExtents,
+  loadShelters as fetchShelters,
   loadSources,
   loadTasks as fetchTasks,
   loadTeams as fetchTeams,
   loadTimeline as fetchTimeline,
   login,
+  overrideTaskPriority,
   transitionVerification,
 } from "./api";
 import {
@@ -27,6 +34,7 @@ import {
   buildKpis,
   computeSessionExpiresAt,
   displayLabel,
+  isCoordinationRole,
   isRescueEligible,
   isRescueSessionExpired,
   prioritizeIncidents,
@@ -55,10 +63,16 @@ import type {
   DisasterEvent,
   Incident,
   LoginData,
+  MedicalFacility,
   RefreshStatus,
   RescueTask,
+  RescueTaskOutcome,
+  RescueTaskPriority,
+  RescueTeamCreatePayload,
   SatelliteExtentFeature,
+  ShelterRecord,
   Team,
+  TeamAvailability,
   TimelineEvent,
   User,
   VerificationAction,
@@ -105,10 +119,15 @@ export default function App() {
 
   const [teams, setTeams] = useState<Team[]>([]);
   const [tasks, setTasks] = useState<RescueTask[]>([]);
+  const [hospitals, setHospitals] = useState<MedicalFacility[]>([]);
+  const [shelters, setShelters] = useState<ShelterRecord[]>([]);
   const [teamsLoaded, setTeamsLoaded] = useState(false);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [hospitalsLoaded, setHospitalsLoaded] = useState(false);
+  const [sheltersLoaded, setSheltersLoaded] = useState(false);
   const [operationsError, setOperationsError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [operationFeedbackTone, setOperationFeedbackTone] = useState<"neutral" | "error">("neutral");
   const [operationFeedback, setOperationFeedback] = useState(
     `Team assignment records a coordination task and team in the ${PRODUCTION_BUILD ? "backend" : "local backend"}. No real team is dispatched.`,
   );
@@ -158,7 +177,7 @@ export default function App() {
   const selectedIncident =
     incidents.find((incident) => incident.id === selectedId) ?? null;
   const isVerifier = sessionUser?.role === "verifier";
-  const isOperator = sessionUser?.role === "rescue_operator";
+  const isOperator = isCoordinationRole(sessionUser?.role);
   const allowedActions = selectedIncident
     ? VERIFICATION_TRANSITIONS[selectedIncident.verification_status] ?? []
     : [];
@@ -168,6 +187,10 @@ export default function App() {
     tasks,
     teamsLoaded,
     tasksLoaded,
+    hospitals,
+    hospitalsLoaded,
+    shelters,
+    sheltersLoaded,
   });
   const demoCount = incidents.filter((incident) => incident.is_demo).length;
   const operationalCount = incidents.length - demoCount;
@@ -184,7 +207,7 @@ export default function App() {
   const assignedTaskCount = tasks.filter(
     (task) =>
       task.assigned_team_id !== null &&
-      (task.status === "assigned" || task.status === "in_progress"),
+      ["assigned", "accepted", "en_route", "on_scene", "in_progress"].includes(task.status),
   ).length;
 
   const verifiedOrCorroboratedCount = useMemo(
@@ -262,8 +285,12 @@ export default function App() {
     setTimeline([]);
     setTeams([]);
     setTasks([]);
+    setHospitals([]);
+    setShelters([]);
     setTeamsLoaded(false);
     setTasksLoaded(false);
+    setHospitalsLoaded(false);
+    setSheltersLoaded(false);
     setQueueError(null);
     setOperationsError(null);
     setTimelineError(null);
@@ -480,6 +507,38 @@ export default function App() {
     [endSession],
   );
 
+  const loadHospitalRegistry = useCallback(
+    async (accessToken: string) => {
+      try {
+        const rows = await fetchHospitals(accessToken);
+        setHospitals(rows);
+        setHospitalsLoaded(true);
+      } catch (caughtError) {
+        setHospitalsLoaded(false);
+        if (caughtError instanceof ApiError && caughtError.status === 401) {
+          endSession(caughtError.message);
+        }
+      }
+    },
+    [endSession],
+  );
+
+  const loadShelterRegistry = useCallback(
+    async (accessToken: string) => {
+      try {
+        const rows = await fetchShelters(accessToken);
+        setShelters(rows);
+        setSheltersLoaded(true);
+      } catch (caughtError) {
+        setSheltersLoaded(false);
+        if (caughtError instanceof ApiError && caughtError.status === 401) {
+          endSession(caughtError.message);
+        }
+      }
+    },
+    [endSession],
+  );
+
   const loadOperations = useCallback(
     async (accessToken: string) => {
       setOperationsError(null);
@@ -554,10 +613,12 @@ export default function App() {
       return;
     }
     void loadQueue(token);
-    if (sessionUser.role === "rescue_operator") {
+    void loadHospitalRegistry(token);
+    void loadShelterRegistry(token);
+    if (isCoordinationRole(sessionUser.role)) {
       void loadOperations(token);
     }
-  }, [token, sessionUser, loadQueue, loadOperations]);
+  }, [token, sessionUser, loadQueue, loadHospitalRegistry, loadShelterRegistry, loadOperations]);
 
   useEffect(() => {
     setReviewReason("");
@@ -577,7 +638,9 @@ export default function App() {
     await refreshOfficial();
     if (!token) return;
     await loadQueue(token);
-    if (sessionUser?.role === "rescue_operator") {
+    await loadHospitalRegistry(token);
+    await loadShelterRegistry(token);
+    if (isCoordinationRole(sessionUser?.role)) {
       await loadOperations(token);
     }
     if (selectedId) {
@@ -588,6 +651,8 @@ export default function App() {
     sessionUser,
     selectedId,
     loadQueue,
+    loadHospitalRegistry,
+    loadShelterRegistry,
     loadOperations,
     loadTimelineFor,
     refreshOfficial,
@@ -679,14 +744,16 @@ export default function App() {
     }
   }
 
-  async function createOrAssignTask(team: Team) {
-    if (!token || !selectedIncident) {
+  async function createOrAssignTask(team: Team, explicitTaskId?: string) {
+    if (!token || (!selectedIncident && !explicitTaskId)) {
+      setOperationFeedbackTone("error");
       setOperationFeedback(
         "Select an incident and sign in before assigning a team.",
       );
       return;
     }
-    if (!isRescueEligible(selectedIncident.verification_status)) {
+    if (!explicitTaskId && selectedIncident && !isRescueEligible(selectedIncident.verification_status)) {
+      setOperationFeedbackTone("error");
       setOperationFeedback(
         "Only corroborated or verified incidents can be converted into a rescue task. This record is " +
           displayLabel(selectedIncident.verification_status) +
@@ -694,11 +761,15 @@ export default function App() {
       );
       return;
     }
-    const existingTask = activeTaskForIncident(tasks, selectedIncident.id);
+    const existingTask = explicitTaskId
+      ? tasks.find((item) => item.id === explicitTaskId) ?? null
+      : selectedIncident
+        ? activeTaskForIncident(tasks, selectedIncident.id)
+        : null;
     setIsMutating(true);
     try {
       let task = existingTask;
-      if (!task) {
+      if (!task && selectedIncident) {
         task = await createTask(
           token,
           selectedIncident.id,
@@ -707,6 +778,9 @@ export default function App() {
           "Create a rescue coordination task from the authorized command center.",
         );
       }
+      if (!task) {
+        throw new Error("No coordination task was resolved for assignment.");
+      }
       await assignTask(
         token,
         task.id,
@@ -714,18 +788,22 @@ export default function App() {
         existingTask
           ? "Reassign the coordination task from the authorized command center."
           : "Assign a rescue team to this coordination task.",
+        task.version,
       );
       await loadOperations(token);
-      await loadTimelineFor(token, selectedIncident.id);
+      if (selectedIncident) {
+        await loadTimelineFor(token, selectedIncident.id);
+      }
+      setOperationFeedbackTone("neutral");
       setOperationFeedback(
-        (selectedIncident.is_demo ? "Demo fixture: " : "Operational record: ") +
+        (task.is_demo ? "Demo fixture: " : "Operational record: ") +
           team.name +
           (existingTask ? " reassigned" : " assigned") +
           " for " +
-          selectedIncident.location.label +
+          task.title +
           ". The " +
           (PRODUCTION_BUILD ? "backend" : "local backend") +
-          " recorded the change. No real team was dispatched and no notification was sent.",
+          " recorded the change. No real team was dispatched.",
       );
     } catch (caughtError) {
       const message =
@@ -736,7 +814,62 @@ export default function App() {
         endSession(message);
         return;
       }
+      setOperationFeedbackTone("error");
       setOperationFeedback(message);
+      await loadOperations(token);
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function createCustomTask(payload: {
+    incidentId: string;
+    title: string;
+    priority: RescueTaskPriority;
+    reason: string;
+    description?: string;
+    initialStatus?: "draft" | "pending";
+    teamId?: string;
+  }): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      const idempotencyKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `task-${Date.now()}`;
+      const created = await createTask(
+        token,
+        payload.incidentId,
+        payload.title,
+        payload.priority,
+        payload.reason,
+        {
+          description: payload.description,
+          initial_status: payload.initialStatus,
+          team_id: payload.teamId,
+          idempotency_key: idempotencyKey,
+        },
+      );
+      await loadOperations(token);
+      if (selectedId) {
+        await loadTimelineFor(token, selectedId);
+      }
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(
+        `Task "${created.title}" created (${displayLabel(created.status)}).`,
+      );
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : "Could not create task.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      return false;
     } finally {
       setIsMutating(false);
     }
@@ -746,20 +879,27 @@ export default function App() {
     taskId: string,
     status: string,
     reason: string,
-  ) {
-    if (!token) return;
+    options?: {
+      completion_notes?: string;
+      outcome?: RescueTaskOutcome;
+      expected_version?: number;
+    },
+  ): Promise<boolean> {
+    if (!token) return false;
     setIsMutating(true);
     try {
-      await changeTaskStatus(token, taskId, status, reason);
+      await changeTaskStatus(token, taskId, status, reason, options);
       await loadOperations(token);
       if (selectedId) {
         await loadTimelineFor(token, selectedId);
       }
+      setOperationFeedbackTone("neutral");
       setOperationFeedback(
         "Task status updated to " +
           displayLabel(status) +
           ". Team availability and audit history refreshed.",
       );
+      return true;
     } catch (caughtError) {
       const message =
         caughtError instanceof Error
@@ -767,9 +907,184 @@ export default function App() {
           : "Could not update task status.";
       if (caughtError instanceof ApiError && caughtError.status === 401) {
         endSession(message);
-        return;
+        return false;
       }
+      setOperationFeedbackTone("error");
       setOperationFeedback(message);
+      await loadOperations(token);
+      return false;
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function overridePriorityAction(
+    taskId: string,
+    priority: RescueTaskPriority,
+    reason: string,
+    expectedVersion?: number,
+  ): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      await overrideTaskPriority(token, taskId, priority, reason, expectedVersion);
+      await loadOperations(token);
+      if (selectedId) {
+        await loadTimelineFor(token, selectedId);
+      }
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(`Task priority overridden to ${displayLabel(priority)} with audit record.`);
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : "Could not override task priority.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      await loadOperations(token);
+      return false;
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function createTeamAction(payload: RescueTeamCreatePayload): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      const created = await createTeam(token, payload);
+      await loadOperations(token);
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(`Rescue team "${created.name}" registered.`);
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : "Could not register rescue team.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      return false;
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function changeTeamAvailabilityAction(
+    teamId: string,
+    availability: TeamAvailability,
+    reason: string,
+  ): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      const updated = await changeTeamAvailability(token, teamId, availability, reason);
+      await loadOperations(token);
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(
+        `${updated.name} availability set to ${displayLabel(updated.availability)}.`,
+      );
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : "Could not change team availability.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      await loadOperations(token);
+      return false;
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function associateTaskFacilityAction(
+    taskId: string,
+    destinationFacilityId: string | null,
+    reason: string,
+    expectedVersion?: number,
+  ): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      await associateTaskFacility(token, taskId, {
+        destination_facility_id: destinationFacilityId,
+        reason,
+        expected_version: expectedVersion,
+      });
+      await loadOperations(token);
+      if (selectedId) {
+        await loadTimelineFor(token, selectedId);
+      }
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(
+        destinationFacilityId
+          ? "Advisory medical destination linked to rescue task (task status unchanged)."
+          : "Advisory medical destination cleared from rescue task.",
+      );
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Could not associate medical facility with task.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      return false;
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function associateTaskShelterAction(
+    taskId: string,
+    destinationShelterId: string | null,
+    reason: string,
+    expectedVersion?: number,
+  ): Promise<boolean> {
+    if (!token) return false;
+    setIsMutating(true);
+    try {
+      await associateTaskShelter(token, taskId, {
+        destination_shelter_id: destinationShelterId,
+        reason,
+        expected_version: expectedVersion,
+      });
+      await loadOperations(token);
+      if (selectedId) {
+        await loadTimelineFor(token, selectedId);
+      }
+      setOperationFeedbackTone("neutral");
+      setOperationFeedback(
+        destinationShelterId
+          ? "Advisory shelter or safe-zone destination linked to rescue task (task status unchanged)."
+          : "Advisory shelter or safe-zone destination cleared from rescue task.",
+      );
+      return true;
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Could not associate shelter or safe zone with task.";
+      if (caughtError instanceof ApiError && caughtError.status === 401) {
+        endSession(message);
+        return false;
+      }
+      setOperationFeedbackTone("error");
+      setOperationFeedback(message);
+      return false;
     } finally {
       setIsMutating(false);
     }
@@ -1136,6 +1451,10 @@ export default function App() {
                 selectedIncident={selectedIncident}
                 teams={teams}
                 teamsLoaded={teamsLoaded}
+                hospitals={hospitals}
+                hospitalsLoaded={hospitalsLoaded}
+                shelters={shelters}
+                sheltersLoaded={sheltersLoaded}
                 operationsError={operationsError}
                 isOperator={Boolean(isOperator)}
                 onSelectIncident={selectIncident}
@@ -1248,9 +1567,10 @@ export default function App() {
             <div>
               <Icon name="warning" size={15} />
               <span>
-                Hospital, shelter, safe-zone, evacuation-route and blocked-road
-                data are unavailable in the current contract. They are shown as
-                unavailable, never as zero or fabricated positions.
+                Hospital, shelter, and safe-zone registry records reflect stored
+                data without guaranteeing physical safety or available capacity;
+                unverified evacuation-route feeds remain excluded unless
+                explicitly calculated with hazard disclosures.
               </span>
             </div>
             <div>
@@ -1291,6 +1611,10 @@ export default function App() {
           tasks={tasks}
           teamsLoaded={teamsLoaded}
           tasksLoaded={tasksLoaded}
+          hospitals={hospitals}
+          hospitalsLoaded={hospitalsLoaded}
+          shelters={shelters}
+          sheltersLoaded={sheltersLoaded}
           operationsError={operationsError}
           timeline={timeline}
           timelineError={timelineError}
@@ -1300,6 +1624,7 @@ export default function App() {
           isVerifying={isVerifying}
           isMutating={isMutating}
           operationFeedback={operationFeedback}
+          operationFeedbackTone={operationFeedbackTone}
           authFeedback={authFeedback}
           isVerifier={Boolean(isVerifier)}
           isOperator={Boolean(isOperator)}
@@ -1311,10 +1636,16 @@ export default function App() {
           }
           onReviewReasonChange={setReviewReason}
           onApplyVerification={(action) => void applyVerification(action)}
-          onAssignTeam={(team) => void createOrAssignTask(team)}
-          onUpdateTaskStatus={(taskId, status, reason) =>
-            void updateTaskStatus(taskId, status, reason)
+          onAssignTeam={(team, explicitTaskId) =>
+            void createOrAssignTask(team, explicitTaskId)
           }
+          onCreateTask={createCustomTask}
+          onUpdateTaskStatus={updateTaskStatus}
+          onOverrideTaskPriority={overridePriorityAction}
+          onCreateTeam={createTeamAction}
+          onChangeTeamAvailability={changeTeamAvailabilityAction}
+          onAssociateTaskFacility={associateTaskFacilityAction}
+          onAssociateTaskShelter={associateTaskShelterAction}
           onRefresh={() => void refreshAll()}
           onSignOut={signOut}
           onReturnToCommandMap={() => setView("command")}
