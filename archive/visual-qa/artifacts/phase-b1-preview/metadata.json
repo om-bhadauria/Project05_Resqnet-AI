@@ -1,0 +1,316 @@
+{
+  "generatedAt": "2026-10-31T11:36:43.131453+00:00",
+  "liveBase": "http://127.0.0.1:5190/#/geospatial",
+  "showcase": "http://127.0.0.1:5191/#/geospatial",
+  "backend": "http://127.0.0.1:8130",
+  "captures": [
+    {
+      "name": "01-live-desktop-1440-panel-open",
+      "requestedViewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "hash": "#/geospatial?panel=open",
+      "title": "Global reference map",
+      "canvas": true,
+      "panelVisible": true,
+      "panelToggle": "Hide panel",
+      "mapWidth": 1002,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "docWidth": 1440,
+      "clientWidth": 1440,
+      "overflowX": false,
+      "telemetry": [
+        "\u2014",
+        "z 1.6",
+        "82",
+        "82"
+      ],
+      "apiHosts": [
+        "http://127.0.0.1:8130"
+      ],
+      "tileCount": 30,
+      "bodySnippet": "Skip to map workspace\nRQ\nRESQNET-AI\n\nGEOSPATIAL WORKSPACE \u00b7 PHASE B1\n\nGlobal reference map\nCURSOR\n\u2014\nZOOM\nz 1.6\nPLOTTED\n82\nMATCHING\n82\nConnec",
+      "screenshot": "E:/project/RESQNET-AI/artifacts/phase-b1-preview/01-live-desktop-1440-panel-open.png",
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "name": "02-live-desktop-1440-panel-closed",
+      "requestedViewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "hash": "#/geospatial?panel=closed",
+      "title": "Global reference map",
+      "canvas": true,
+      "panelVisible": false,
+      "panelToggle": "Show panel",
+      "mapWidth": 1372,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "docWidth": 1440,
+      "clientWidth": 1440,
+      "overflowX": false,
+      "telemetry": [
+        "\u2014",
+        "z 1.6",
+        "82",
+        "82"
+      ],
+      "apiHosts": [
+        "http://127.0.0.1:8130"
+      ],
+      "tileCount": 43,
+      "bodySnippet": "Skip to map workspace\nRQ\nRESQNET-AI\n\nGEOSPATIAL WORKSPACE \u00b7 PHASE B1\n\nGlobal reference map\nCURSOR\n\u2014\nZOOM\nz 1.6\nPLOTTED\n82\nMATCHING\n82\nConnec",
+      "screenshot": "E:/project/RESQNET-AI/artifacts/phase-b1-preview/02-live-desktop-1440-panel-closed.png",
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "name": "03-live-mobile-390-panel-open",
+      "requestedViewport": {
+        "width": 390,
+        "height": 844,
+        "mobile": true
+      },
+      "hash": "#/geospatial?panel=open",
+      "title": "Global reference map",
+      "canvas": true,
+      "panelVisible": true,
+      "panelToggle": "Hide panel",
+      "mapWidth": 332,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "docWidth": 390,
+      "clientWidth": 390,
+      "overflowX": false,
+      "telemetry": [
+        "\u2014",
+        "z 1.6",
+        "82",
+        "82"
+      ],
+      "apiHosts": [
+        "http://127.0.0.1:8130"
+      ],
+      "tileCount": 43,
+      "bodySnippet": "Skip to map workspace\nRQ\n\nGEOSPATIAL WORKSPACE \u00b7 PHASE B1\n\nGlobal reference map\nCURSOR\n\u2014\nZOOM\nz 1.6\nPLOTTED\n82\nClassic map\nHide panel\nBASEMA",
+      "screenshot": "E:/project/RESQNET-AI/artifacts/phase-b1-preview/03-live-mobile-390-panel-open.png",
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "name": "04-live-mobile-390-panel-closed",
+      "requestedViewport": {
+        "width": 390,
+        "height": 844,
+        "mobile": true
+      },
+      "hash": "#/geospatial?panel=closed",
+      "title": "Global reference map",
+      "canvas": true,
+      "panelVisible": false,
+      "panelToggle": "Show panel",
+      "mapWidth": 332,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "docWidth": 390,
+      "clientWidth": 390,
+      "overflowX": false,
+      "telemetry": [
+        "\u2014",
+        "z 1.6",
+        "82",
+        "82"
+      ],
+      "apiHosts": [
+        "http://127.0.0.1:8130"
+      ],
+      "tileCount": 43,
+      "bodySnippet": "Skip to map workspace\nRQ\n\nGEOSPATIAL WORKSPACE \u00b7 PHASE B1\n\nGlobal reference map\nCURSOR\n\u2014\nZOOM\nz 1.6\nPLOTTED\n82\nClassic map\nShow panel\nBASEMA",
+      "screenshot": "E:/project/RESQNET-AI/artifacts/phase-b1-preview/04-live-mobile-390-panel-closed.png",
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "name": "05-live-tablet-1024-panel-open",
+      "requestedViewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "hash": "#/geospatial?panel=open",
+      "title": "Global reference map",
+      "canvas": true,
+      "panelVisible": true,
+      "panelToggle": "Hide panel",
+      "mapWidth": 620,
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "docWidth": 1024,
+      "clientWidth": 1024,
+      "overflowX": false,
+      "telemetry": [
+        "\u2014",
+        "z 1.6",
+        "82",
+        "82"
+      ],
+      "apiHosts": [
+        "http://127.0.0.1:8130"
+      ],
+      "tileCount": 43,
+      "bodySnippet": "Skip to map workspace\nRQ\nRESQNET-AI\n\nGEOSPATIAL WORKSPACE \u00b7 PHASE B1\n\nGlobal reference map\nCURSOR\n\u2014\nZOOM\nz 1.6\nPLOTTED\n82\nConnected\nClassic ",
+      "screenshot": "E:/project/RESQNET-AI/artifacts/phase-b1-preview/05-live-tablet-1024-panel-open.png",
+      "consoleErrors": [],
+      "failedRequests": []
+    }
+  ],
+  "basemaps": {
+    "default": {
+      "heading": "Default \u00b7 OpenStreetMap",
+      "text": "BASEMAP\n\nDefault \u00b7 OpenStreetMap\n\nDark reference streets. Keyless reference tiles, native detail to z19. Zooming beyond native detail stretches the reference image; it does not reveal more detail.\n\nReference street tiles. They are not affected-area, hazard, or analysis imagery.\n\nMapTiler Satellite is not integrated in B1: no API key is configured and its pricing, licensing, attribution, and usage limits have not been approved for this build.",
+      "tiles": 43
+    },
+    "satellite": {
+      "clicked": true,
+      "heading": "Satellite \u00b7 NASA GIBS",
+      "text": "BASEMAP\n\nSatellite \u00b7 NASA GIBS\n\nBlue Marble reference composite. Keyless reference tiles, native detail to z8. Zooming beyond native detail stretches the reference image; it does not reveal more detail.\n\nStatic NASA Blue Marble reference composite. It is not live, event-time, flood-extent, or damage-assessment imagery and must not be read as evidence of current conditions.\n\nMapTiler Satellite is not integrated in B1: no API key is configured and its pricing, licensing, attribution, and usage limits have not been approved for this build.",
+      "tiles": 73
+    },
+    "terrain": {
+      "clicked": true,
+      "heading": "Terrain \u00b7 OpenStreetMap + AWS Terrain Tiles",
+      "text": "BASEMAP\n\nTerrain \u00b7 OpenStreetMap + AWS Terrain Tiles\n\nRelief shading over reference streets. Keyless reference tiles, native detail to z15. Zooming beyond native detail stretches the reference image; it does not reveal more detail.\n\nRelief shading is derived from elevation tiles. It is visual context only, not a flood, slope, or exposure model.\n\nMapTiler Satellite is not integrated in B1: no API key is configured and its pricing, licensing, attribution, and usage limits have not been approved for this build.",
+      "tiles": 85
+    },
+    "returnToDefault": {
+      "clicked": true,
+      "heading": "Default \u00b7 OpenStreetMap",
+      "text": "BASEMAP\n\nDefault \u00b7 OpenStreetMap\n\nDark reference streets. Keyless reference tiles, native detail to z19. Zooming beyond native detail stretches the reference image; it does not reveal more detail.\n\nReference street tiles. They are not affected-area, hazard, or analysis imagery.\n\nMapTiler Satellite is not integrated in B1: no API key is configured and its pricing, licensing, attribution, and usage limits have not been approved for this build.",
+      "tiles": 103
+    }
+  },
+  "aoi": {
+    "drawn": true,
+    "values": [
+      {
+        "label": "Shape",
+        "value": "Rectangle"
+      },
+      {
+        "label": "Area",
+        "value": "8,183,278 km\u00b2"
+      },
+      {
+        "label": "Corners",
+        "value": "4"
+      },
+      {
+        "label": "Bounds",
+        "value": "0.37\u00b0N\u201322.93\u00b0N, 0.72\u00b0E\u201330.87\u00b0E"
+      },
+      {
+        "label": "Centre",
+        "value": "11.6503\u00b0 N \u00b7 15.7965\u00b0 E"
+      }
+    ],
+    "buttons": [
+      "Move area",
+      "Clear area"
+    ],
+    "zoom": "z 2.6",
+    "zoomClicked": true,
+    "rectangleClicked": true
+  },
+  "showcaseState": {
+    "canvas": false,
+    "leaflet": false,
+    "offline": true,
+    "offlineText": "Offline showcase mode\n\nOffline showcase mode \u2014 the backend is disabled by build configuration. No event data is loaded or simulated.\n\nEvery module remains visible. Only Overview, Geospatial Workspace, Global Disaster Map, Disaster Events, and Data Sources are navigable in this phase.\n\nNo MapLibre ca",
+    "apiRequests": [],
+    "tileRequests": [],
+    "consoleErrors": [],
+    "failedRequests": []
+  },
+  "services": {
+    "backend": {
+      "url": "http://127.0.0.1:8130",
+      "pid": 9448,
+      "database": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/resqnet-preview.db"
+    },
+    "livePreview": {
+      "url": "http://127.0.0.1:5190/",
+      "pid": 10872,
+      "outDir": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/live-dist"
+    },
+    "showcasePreview": {
+      "url": "http://127.0.0.1:5191/",
+      "pid": 20312,
+      "outDir": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/showcase-dist"
+    },
+    "headlessChrome": {
+      "cdp": "http://127.0.0.1:9340",
+      "pid": 10464
+    }
+  },
+  "urls": {
+    "liveGeospatial": "http://127.0.0.1:5190/#/geospatial",
+    "liveGeospatialPanelOpen": "http://127.0.0.1:5190/#/geospatial?panel=open",
+    "liveGeospatialPanelClosed": "http://127.0.0.1:5190/#/geospatial?panel=closed",
+    "showcaseGeospatial": "http://127.0.0.1:5191/#/geospatial"
+  },
+  "liveData": {
+    "apiBase": "http://127.0.0.1:8130/api/v1",
+    "eventTotal": 446,
+    "plottedAtCapture": 82,
+    "inViewAtCapture": 35,
+    "source": "copied isolated B1 SQLite database; backend read-only from the preview perspective"
+  },
+  "verification": {
+    "liveApiHosts": [
+      "http://127.0.0.1:8130"
+    ],
+    "satelliteVisibleAndLabelled": true,
+    "terrainVisibleAndLabelled": true,
+    "aoiRectangleDrawn": true,
+    "aoiAreaKm2": 8183278,
+    "aoiShape": "Rectangle",
+    "showcaseBackendRequests": 0,
+    "showcaseTileRequests": 0,
+    "showcaseCanvas": false,
+    "mobileHorizontalOverflow": false,
+    "tabletHorizontalOverflow": false
+  },
+  "consoleNote": "No application console errors or exceptions were recorded during the capture matrix. Chromium also logged a pre-existing 404 for /favicon.ico on each preview origin because the app ships no favicon; it is not an API or map error.",
+  "providerLimitations": [
+    "MapTiler Satellite is not integrated: no API key, pricing, licensing, attribution, or quota approval exists.",
+    "NASA GIBS is a static Blue Marble reference composite (native z8), not live or event-time imagery.",
+    "OpenStreetMap tiles are keyless development/demo infrastructure with no production SLA.",
+    "AWS Terrarium terrain tiles are keyless and capped at z15; hillshade is visual context only.",
+    "Copernicus Data Space remains server-side and unused in B1."
+  ],
+  "screenshotPaths": [
+    "artifacts/phase-b1-preview\\00-live-smoke-1440.png",
+    "artifacts/phase-b1-preview\\01-live-desktop-1440-panel-open.png",
+    "artifacts/phase-b1-preview\\02-live-desktop-1440-panel-closed.png",
+    "artifacts/phase-b1-preview\\03-live-mobile-390-panel-open.png",
+    "artifacts/phase-b1-preview\\04-live-mobile-390-panel-closed.png",
+    "artifacts/phase-b1-preview\\05-live-tablet-1024-panel-open.png",
+    "artifacts/phase-b1-preview\\06-showcase-1440-offline.png",
+    "artifacts/phase-b1-preview\\07-live-satellite-1440.png",
+    "artifacts/phase-b1-preview\\08-live-terrain-1440.png",
+    "artifacts/phase-b1-preview\\09-live-aoi-rectangle-1440.png"
+  ]
+}

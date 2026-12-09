@@ -1,0 +1,19 @@
+{
+  "title": "Global Disaster Map · RESQNET-AI",
+  "hash": "#/map",
+  "innerWidth": 1440,
+  "innerHeight": 1000,
+  "scrollWidth": 1425,
+  "docHeight": 1210,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 6,
+  "singles": 8,
+  "headings": [
+    "Global disaster map",
+    "M 1.9 - 11 km ENE of Pāhala, Hawaii"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 1210,
+  "consoleMessages": []
+}

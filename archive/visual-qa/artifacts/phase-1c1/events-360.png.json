@@ -1,0 +1,20 @@
+{
+  "title": "Disaster Events · RESQNET-AI",
+  "hash": "#/events",
+  "innerWidth": 360,
+  "innerHeight": 780,
+  "scrollWidth": 360,
+  "docHeight": 2880,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 0,
+  "singles": 0,
+  "headings": [
+    "Disaster Events",
+    "410 matching records",
+    "Select an event"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 2880,
+  "consoleMessages": []
+}

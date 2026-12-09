@@ -1,0 +1,1021 @@
+[
+  {
+    "check": "login citizen@demo.resqnet.local",
+    "ok": true,
+    "detail": {
+      "data": {
+        "access_token": "[redacted]",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {
+          "id": "40000000-0000-4000-8000-000000000001",
+          "organization_id": "20000000-0000-4000-8000-000000000001",
+          "email": "citizen@demo.resqnet.local",
+          "role": "citizen"
+        }
+      },
+      "meta": {
+        "request_id": "8a0c3906-5d56-45be-935d-b90289e2e4f0"
+      }
+    }
+  },
+  {
+    "check": "A1 create returns 201",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "category": "flood",
+        "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+        "location": {
+          "label": "E2E Bridge Road (operational test)",
+          "latitude": 12.9716,
+          "longitude": 77.5946
+        },
+        "observed_at": "2026-11-01T08:00:00.000000Z",
+        "reported_at": "2026-11-01T09:16:15.740641Z",
+        "observed_status": "reported",
+        "estimated_risk": "unknown",
+        "verification_status": "unverified",
+        "source": "citizen_report",
+        "is_demo": false
+      },
+      "meta": {
+        "request_id": "03ffd4ff-73e3-4ec3-a6df-f212c6b89c9b"
+      }
+    }
+  },
+  {
+    "check": "A2 live submission is operational",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+      "location": {
+        "label": "E2E Bridge Road (operational test)",
+        "latitude": 12.9716,
+        "longitude": 77.5946
+      },
+      "observed_at": "2026-11-01T08:00:00.000000Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "unverified",
+      "source": "citizen_report",
+      "is_demo": false
+    }
+  },
+  {
+    "check": "A3 server assigns citizen_report source",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+      "location": {
+        "label": "E2E Bridge Road (operational test)",
+        "latitude": 12.9716,
+        "longitude": 77.5946
+      },
+      "observed_at": "2026-11-01T08:00:00.000000Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "unverified",
+      "source": "citizen_report",
+      "is_demo": false
+    }
+  },
+  {
+    "check": "A4 starts unverified",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+      "location": {
+        "label": "E2E Bridge Road (operational test)",
+        "latitude": 12.9716,
+        "longitude": 77.5946
+      },
+      "observed_at": "2026-11-01T08:00:00.000000Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "unverified",
+      "source": "citizen_report",
+      "is_demo": false
+    }
+  },
+  {
+    "check": "A5 public projection includes the report",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "A6 public projection excludes description/source/reporter",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "summary": "Unverified flood report. Exact location and free-text details are withheld from the public feed.",
+      "location": {
+        "label": "Approximate area \u2014 flood report",
+        "latitude": 12.97,
+        "longitude": 77.59,
+        "precision": "coarse",
+        "precision_meters": 1100
+      },
+      "observed_at": "2026-11-01T08:00:00Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "unverified",
+      "is_demo": false,
+      "data_classification": "operational"
+    }
+  },
+  {
+    "check": "A7 public projection labels operational data",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "summary": "Unverified flood report. Exact location and free-text details are withheld from the public feed.",
+      "location": {
+        "label": "Approximate area \u2014 flood report",
+        "latitude": 12.97,
+        "longitude": 77.59,
+        "precision": "coarse",
+        "precision_meters": 1100
+      },
+      "observed_at": "2026-11-01T08:00:00Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "unverified",
+      "is_demo": false,
+      "data_classification": "operational"
+    }
+  },
+  {
+    "check": "login verifier@demo.resqnet.local",
+    "ok": true,
+    "detail": {
+      "data": {
+        "access_token": "[redacted]",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {
+          "id": "40000000-0000-4000-8000-000000000002",
+          "organization_id": "20000000-0000-4000-8000-000000000001",
+          "email": "verifier@demo.resqnet.local",
+          "role": "verifier"
+        }
+      },
+      "meta": {
+        "request_id": "51e0e907-e115-4e12-bc70-fa1f95b2adc8"
+      }
+    }
+  },
+  {
+    "check": "B1 review queue available",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "category": "flood",
+          "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+          "location": {
+            "label": "E2E Bridge Road (operational test)",
+            "latitude": 12.9716,
+            "longitude": 77.5946
+          },
+          "observed_at": "2026-11-01T08:00:00.000000Z",
+          "reported_at": "2026-11-01T09:16:15.740641Z",
+          "observed_status": "reported",
+          "estimated_risk": "unknown",
+          "verification_status": "unverified",
+          "source": "citizen_report",
+          "is_demo": false
+        },
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "category": "flood",
+          "description": "Demo report: floodwater is obstructing the service road near the river crossing.",
+          "location": {
+            "label": "Riverside Ward 4 (demo area)",
+            "latitude": 12.9716,
+            "longitude": 77.5946
+          },
+          "observed_at": "2026-10-27T07:30:00.000000Z",
+          "reported_at": "2026-10-27T07:35:00.000000Z",
+          "observed_status": "active",
+          "estimated_risk": "high",
+          "verification_status": "verified",
+          "source": "seeded_demo",
+          "is_demo": true
+        },
+        {
+          "id": "10000000-0000-4000-8000-000000000002",
+          "category": "urban_waterlogging",
+          "description": "Demo report: standing water has reduced vehicle access at the underpass.",
+          "location": {
+            "label": "Central Underpass (demo area)",
+            "latitude": 12.9782,
+            "longitude": 77.6071
+          },
+          "observed_at": "2026-10-27T07:05:00.000000Z",
+          "reported_at": "2026-10-27T07:10:00.000000Z",
+          "observed_status": "triaged",
+          "estimated_risk": "elevated",
+          "verification_status": "corroborated",
+          "source": "seeded_demo",
+          "is_demo": true
+        },
+        {
+          "id": "10000000-0000-4000-8000-000000000003",
+          "category": "flood",
+          "description": "Demo report: shallow roadside water was observed after rainfall near the market.",
+          "location": {
+            "label": "East Market Road (demo area)",
+            "latitude": 12.9661,
+            "longitude": 77.6014
+          },
+          "observed_at": "2026-10-27T06:20:00.000000Z",
+          "reported_at": "2026-10-27T06:25:00.000000Z",
+          "observed_status": "reported",
+          "estimated_risk": "lower",
+          "verification_status": "unverified",
+          "source": "seeded_demo",
+          "is_demo": true
+        },
+        {
+          "id": "10000000-0000-4000-8000-000000000004",
+          "category": "urban_waterlogging",
+          "description": "Demo report: drainage obstruction has been reported, awaiting review.",
+          "location": {
+            "label": "North Transit Loop (demo area)",
+            "latitude": 12.9859,
+            "longitude": 77.5887
+          },
+          "observed_at": "2026-10-27T05:45:00.000000Z",
+          "reported_at": "2026-10-27T05:50:00.000000Z",
+          "observed_status": "reported",
+          "estimated_risk": "unknown",
+          "verification_status": "under_review",
+          "source": "seeded_demo",
+          "is_demo": true
+        }
+      ],
+      "meta": {
+        "request_id": "7fd6f53d-5ce7-4d2f-96dd-c4c457b7393f"
+      }
+    }
+  },
+  {
+    "check": "B2 live record visible to verifier",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "B3 seeded fixture remains demo",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "B4 live record remains operational in queue",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "C1 operational filter returns only operational records",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "category": "flood",
+          "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+          "location": {
+            "label": "E2E Bridge Road (operational test)",
+            "latitude": 12.9716,
+            "longitude": 77.5946
+          },
+          "observed_at": "2026-11-01T08:00:00.000000Z",
+          "reported_at": "2026-11-01T09:16:15.740641Z",
+          "observed_status": "reported",
+          "estimated_risk": "unknown",
+          "verification_status": "unverified",
+          "source": "citizen_report",
+          "is_demo": false
+        }
+      ],
+      "meta": {
+        "request_id": "66e1e4d4-f82b-4305-9065-9579a484ea91"
+      }
+    }
+  },
+  {
+    "check": "C2 operational filter includes the live record",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "C3 search finds exactly the new record",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "category": "flood",
+          "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+          "location": {
+            "label": "E2E Bridge Road (operational test)",
+            "latitude": 12.9716,
+            "longitude": 77.5946
+          },
+          "observed_at": "2026-11-01T08:00:00.000000Z",
+          "reported_at": "2026-11-01T09:16:15.740641Z",
+          "observed_status": "reported",
+          "estimated_risk": "unknown",
+          "verification_status": "unverified",
+          "source": "citizen_report",
+          "is_demo": false
+        }
+      ],
+      "meta": {
+        "request_id": "637bfcdd-8d6a-4c1a-bc58-3d2caf5e3328"
+      }
+    }
+  },
+  {
+    "check": "C4 verification filter is honored",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "category": "flood",
+          "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+          "location": {
+            "label": "E2E Bridge Road (operational test)",
+            "latitude": 12.9716,
+            "longitude": 77.5946
+          },
+          "observed_at": "2026-11-01T08:00:00.000000Z",
+          "reported_at": "2026-11-01T09:16:15.740641Z",
+          "observed_status": "reported",
+          "estimated_risk": "unknown",
+          "verification_status": "unverified",
+          "source": "citizen_report",
+          "is_demo": false
+        }
+      ],
+      "meta": {
+        "request_id": "a3dd724f-d53c-4149-8596-3e83a8627353"
+      }
+    }
+  },
+  {
+    "check": "D1 begin review accepted",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "category": "flood",
+        "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+        "location": {
+          "label": "E2E Bridge Road (operational test)",
+          "latitude": 12.9716,
+          "longitude": 77.5946
+        },
+        "observed_at": "2026-11-01T08:00:00.000000Z",
+        "reported_at": "2026-11-01T09:16:15.740641Z",
+        "observed_status": "reported",
+        "estimated_risk": "unknown",
+        "verification_status": "under_review",
+        "source": "citizen_report",
+        "is_demo": false
+      },
+      "meta": {
+        "request_id": "faa09793-6f46-4c2e-9758-c6a5b84a2e59"
+      }
+    }
+  },
+  {
+    "check": "D2 verify accepted",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "category": "flood",
+        "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+        "location": {
+          "label": "E2E Bridge Road (operational test)",
+          "latitude": 12.9716,
+          "longitude": 77.5946
+        },
+        "observed_at": "2026-11-01T08:00:00.000000Z",
+        "reported_at": "2026-11-01T09:16:15.740641Z",
+        "observed_status": "reported",
+        "estimated_risk": "unknown",
+        "verification_status": "verified",
+        "source": "citizen_report",
+        "is_demo": false
+      },
+      "meta": {
+        "request_id": "af8310ac-5b4b-4f1f-8ad7-00746a590110"
+      }
+    }
+  },
+  {
+    "check": "D3 state is verified",
+    "ok": true,
+    "detail": {
+      "id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "category": "flood",
+      "description": "Operational E2E report 20261101T091615Z: floodwater is rising across the bridge access road and traffic is blocked.",
+      "location": {
+        "label": "E2E Bridge Road (operational test)",
+        "latitude": 12.9716,
+        "longitude": 77.5946
+      },
+      "observed_at": "2026-11-01T08:00:00.000000Z",
+      "reported_at": "2026-11-01T09:16:15.740641Z",
+      "observed_status": "reported",
+      "estimated_risk": "unknown",
+      "verification_status": "verified",
+      "source": "citizen_report",
+      "is_demo": false
+    }
+  },
+  {
+    "check": "D4 timeline loads",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "aab89f93-e297-4560-8289-00883ed6561c",
+          "occurred_at": "2026-11-01T09:16:15.744360Z",
+          "entity_type": "incident",
+          "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "action": "incident.created",
+          "actor_user_id": "40000000-0000-4000-8000-000000000001",
+          "reason": "Citizen incident report submitted",
+          "details": {
+            "classification": "operational",
+            "coordinates": "77.5946,12.9716"
+          },
+          "task_title": null,
+          "task_status": null,
+          "team_name": null,
+          "previous_team_name": null
+        },
+        {
+          "id": "fd8ed04c-06a9-4ed7-8176-f8748b599fc2",
+          "occurred_at": "2026-11-01T09:16:15.848758Z",
+          "entity_type": "incident",
+          "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "action": "incident.verification_changed",
+          "actor_user_id": "40000000-0000-4000-8000-000000000002",
+          "reason": "Operator opened the report for evidence review.",
+          "details": {
+            "from": "unverified",
+            "to": "under_review"
+          },
+          "task_title": null,
+          "task_status": null,
+          "team_name": null,
+          "previous_team_name": null
+        },
+        {
+          "id": "7bf9da26-7cb7-42af-8675-d4c7f44e832c",
+          "occurred_at": "2026-11-01T09:16:15.859883Z",
+          "entity_type": "incident",
+          "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+          "action": "incident.verification_changed",
+          "actor_user_id": "40000000-0000-4000-8000-000000000002",
+          "reason": "Verified against the operator's field confirmation.",
+          "details": {
+            "from": "under_review",
+            "to": "verified"
+          },
+          "task_title": null,
+          "task_status": null,
+          "team_name": null,
+          "previous_team_name": null
+        }
+      ],
+      "meta": {
+        "request_id": "461c7347-6803-40cb-bcf2-4c58691e2bb1"
+      }
+    }
+  },
+  {
+    "check": "D5 timeline records creation and both decisions",
+    "ok": true,
+    "detail": [
+      "incident.created",
+      "incident.verification_changed",
+      "incident.verification_changed"
+    ]
+  },
+  {
+    "check": "D6 timeline carries operator identity",
+    "ok": true,
+    "detail": [
+      {
+        "id": "aab89f93-e297-4560-8289-00883ed6561c",
+        "occurred_at": "2026-11-01T09:16:15.744360Z",
+        "entity_type": "incident",
+        "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "action": "incident.created",
+        "actor_user_id": "40000000-0000-4000-8000-000000000001",
+        "reason": "Citizen incident report submitted",
+        "details": {
+          "classification": "operational",
+          "coordinates": "77.5946,12.9716"
+        },
+        "task_title": null,
+        "task_status": null,
+        "team_name": null,
+        "previous_team_name": null
+      },
+      {
+        "id": "fd8ed04c-06a9-4ed7-8176-f8748b599fc2",
+        "occurred_at": "2026-11-01T09:16:15.848758Z",
+        "entity_type": "incident",
+        "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "action": "incident.verification_changed",
+        "actor_user_id": "40000000-0000-4000-8000-000000000002",
+        "reason": "Operator opened the report for evidence review.",
+        "details": {
+          "from": "unverified",
+          "to": "under_review"
+        },
+        "task_title": null,
+        "task_status": null,
+        "team_name": null,
+        "previous_team_name": null
+      },
+      {
+        "id": "7bf9da26-7cb7-42af-8675-d4c7f44e832c",
+        "occurred_at": "2026-11-01T09:16:15.859883Z",
+        "entity_type": "incident",
+        "entity_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "action": "incident.verification_changed",
+        "actor_user_id": "40000000-0000-4000-8000-000000000002",
+        "reason": "Verified against the operator's field confirmation.",
+        "details": {
+          "from": "under_review",
+          "to": "verified"
+        },
+        "task_title": null,
+        "task_status": null,
+        "team_name": null,
+        "previous_team_name": null
+      }
+    ]
+  },
+  {
+    "check": "login operator@demo.resqnet.local",
+    "ok": true,
+    "detail": {
+      "data": {
+        "access_token": "[redacted]",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {
+          "id": "40000000-0000-4000-8000-000000000003",
+          "organization_id": "20000000-0000-4000-8000-000000000001",
+          "email": "operator@demo.resqnet.local",
+          "role": "rescue_operator"
+        }
+      },
+      "meta": {
+        "request_id": "1e321ce1-de40-48f5-b4bc-bf371053e00c"
+      }
+    }
+  },
+  {
+    "check": "E1 teams load",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "30000000-0000-4000-8000-000000000001",
+          "name": "Delta-07",
+          "capability": "Water rescue",
+          "availability": "available",
+          "is_demo": true
+        },
+        {
+          "id": "30000000-0000-4000-8000-000000000002",
+          "name": "Echo-12",
+          "capability": "Traffic support",
+          "availability": "monitoring",
+          "is_demo": true
+        },
+        {
+          "id": "30000000-0000-4000-8000-000000000003",
+          "name": "Foxtrot-03",
+          "capability": "Medical support",
+          "availability": "available",
+          "is_demo": true
+        }
+      ],
+      "meta": {
+        "request_id": "e9ac5d87-2439-409b-bf3d-f8414a661fc8"
+      }
+    }
+  },
+  {
+    "check": "E2 task created from verified incident",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "assigned_team_id": null,
+        "title": "E2E coordination: bridge road",
+        "priority": "high",
+        "status": "draft",
+        "is_demo": false,
+        "created_at": "2026-11-01T09:16:15.970901Z",
+        "updated_at": "2026-11-01T09:16:15.970903Z"
+      },
+      "meta": {
+        "request_id": "ec00c66d-142c-4070-8129-60f5019d5e5c"
+      }
+    }
+  },
+  {
+    "check": "E3 task inherits operational classification",
+    "ok": true,
+    "detail": {
+      "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+      "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "assigned_team_id": null,
+      "title": "E2E coordination: bridge road",
+      "priority": "high",
+      "status": "draft",
+      "is_demo": false,
+      "created_at": "2026-11-01T09:16:15.970901Z",
+      "updated_at": "2026-11-01T09:16:15.970903Z"
+    }
+  },
+  {
+    "check": "E4 assignment accepted",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+        "title": "E2E coordination: bridge road",
+        "priority": "high",
+        "status": "assigned",
+        "is_demo": false,
+        "created_at": "2026-11-01T09:16:15.970901",
+        "updated_at": "2026-11-01T09:16:15.970903"
+      },
+      "meta": {
+        "request_id": "e2d3c331-ebf6-4ebd-85f7-ce36260c8baa"
+      }
+    }
+  },
+  {
+    "check": "E5 task carries the assigned team",
+    "ok": true,
+    "detail": {
+      "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+      "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+      "title": "E2E coordination: bridge road",
+      "priority": "high",
+      "status": "assigned",
+      "is_demo": false,
+      "created_at": "2026-11-01T09:16:15.970901",
+      "updated_at": "2026-11-01T09:16:15.970903"
+    }
+  },
+  {
+    "check": "E6 assignment history persists",
+    "ok": true,
+    "detail": {
+      "data": [
+        {
+          "id": "74673618-136a-459a-a4b0-827e3a34b782",
+          "rescue_task_id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+          "previous_team_id": null,
+          "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+          "actor_user_id": "40000000-0000-4000-8000-000000000003",
+          "reason": "Assign the available rescue team.",
+          "assigned_at": "2026-11-01T09:16:15.987181"
+        }
+      ],
+      "meta": {
+        "request_id": "85b7e61a-6cbd-46ff-a82f-17b03f056674"
+      }
+    }
+  },
+  {
+    "check": "F1 in_progress accepted",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+        "title": "E2E coordination: bridge road",
+        "priority": "high",
+        "status": "in_progress",
+        "is_demo": false,
+        "created_at": "2026-11-01T09:16:15.970901",
+        "updated_at": "2026-11-01T09:16:15.987777"
+      },
+      "meta": {
+        "request_id": "2bcc0698-c230-4df9-94d6-fe94f5886fc7"
+      }
+    }
+  },
+  {
+    "check": "F2 completed accepted",
+    "ok": true,
+    "detail": {
+      "data": {
+        "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+        "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+        "title": "E2E coordination: bridge road",
+        "priority": "high",
+        "status": "completed",
+        "is_demo": false,
+        "created_at": "2026-11-01T09:16:15.970901",
+        "updated_at": "2026-11-01T09:16:16.005329"
+      },
+      "meta": {
+        "request_id": "662e9357-3504-468c-a625-46573ea3e920"
+      }
+    }
+  },
+  {
+    "check": "F3 status persisted",
+    "ok": true,
+    "detail": {
+      "id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+      "incident_id": "93591803-0060-4d0b-9e8d-b60ba8d2e10c",
+      "assigned_team_id": "30000000-0000-4000-8000-000000000001",
+      "title": "E2E coordination: bridge road",
+      "priority": "high",
+      "status": "completed",
+      "is_demo": false,
+      "created_at": "2026-11-01T09:16:15.970901",
+      "updated_at": "2026-11-01T09:16:16.005329"
+    }
+  },
+  {
+    "check": "F4 task audit records create, assignment, and both status changes",
+    "ok": true,
+    "detail": [
+      "rescue_task.created",
+      "rescue_task.assigned",
+      "rescue_task.status_changed",
+      "rescue_task.status_changed"
+    ]
+  },
+  {
+    "check": "F5 operator identity is recorded",
+    "ok": true,
+    "detail": [
+      {
+        "id": "c23e01b1-a885-4205-8d30-f98bca871418",
+        "action": "rescue_task.created",
+        "entity_type": "rescue_task",
+        "entity_id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "actor_user_id": "40000000-0000-4000-8000-000000000003",
+        "reason": "Convert the verified report into a coordination task.",
+        "details": {
+          "status": "draft",
+          "classification": "operational"
+        },
+        "created_at": "2026-11-01T09:16:15.972371Z"
+      },
+      {
+        "id": "2f04064f-0273-4381-908d-39ca76201770",
+        "action": "rescue_task.assigned",
+        "entity_type": "rescue_task",
+        "entity_id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "actor_user_id": "40000000-0000-4000-8000-000000000003",
+        "reason": "Assign the available rescue team.",
+        "details": {
+          "from_team_id": "",
+          "to_team_id": "30000000-0000-4000-8000-000000000001"
+        },
+        "created_at": "2026-11-01T09:16:15.985490Z"
+      },
+      {
+        "id": "45e15cff-fbb3-4a75-ab85-a579d507b991",
+        "action": "rescue_task.status_changed",
+        "entity_type": "rescue_task",
+        "entity_id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "actor_user_id": "40000000-0000-4000-8000-000000000003",
+        "reason": "Team started the coordination response.",
+        "details": {
+          "from": "assigned",
+          "to": "in_progress"
+        },
+        "created_at": "2026-11-01T09:16:16.004153Z"
+      },
+      {
+        "id": "bed17fb7-08a2-476c-b62e-efa1e17512b9",
+        "action": "rescue_task.status_changed",
+        "entity_type": "rescue_task",
+        "entity_id": "53fcd836-b0e8-4f39-bee3-52707978c096",
+        "actor_user_id": "40000000-0000-4000-8000-000000000003",
+        "reason": "Coordination task completed.",
+        "details": {
+          "from": "in_progress",
+          "to": "completed"
+        },
+        "created_at": "2026-11-01T09:16:16.016180Z"
+      }
+    ]
+  },
+  {
+    "check": "F6 invalid task transition rejected",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "G1 citizen cannot read the review queue",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "G2 citizen cannot record verification",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "G3 unauthenticated read is rejected",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "G4 verifier cannot create rescue tasks",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "G5 verifier cannot assign teams",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "login other-operator@e2e.local",
+    "ok": true,
+    "detail": {
+      "data": {
+        "access_token": "[redacted]",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {
+          "id": "40000000-0000-4000-8000-000000000099",
+          "organization_id": "20000000-0000-4000-8000-000000000099",
+          "email": "other-operator@e2e.local",
+          "role": "rescue_operator"
+        }
+      },
+      "meta": {
+        "request_id": "738f568e-296f-44ca-a35d-661b2883f37c"
+      }
+    }
+  },
+  {
+    "check": "H1 other organization queue has no demo-organization records",
+    "ok": true,
+    "detail": {
+      "data": [],
+      "meta": {
+        "request_id": "73790f4d-e805-4972-94bd-5f69d4839d7b"
+      }
+    }
+  },
+  {
+    "check": "H2 other organization sees no demo-organization tasks",
+    "ok": true,
+    "detail": {
+      "data": [],
+      "meta": {
+        "request_id": "84fcd77c-2ba3-47fa-92ce-344b16b8b5d2"
+      }
+    }
+  },
+  {
+    "check": "H3 cross-organization timeline read is denied",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "H4 cross-organization task mutation is denied",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "H5 cross-organization task assignment read is denied",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "H6 other organization session is the isolated org",
+    "ok": true,
+    "detail": {
+      "id": "40000000-0000-4000-8000-000000000099",
+      "organization_id": "20000000-0000-4000-8000-000000000099",
+      "email": "other-operator@e2e.local",
+      "role": "rescue_operator"
+    }
+  },
+  {
+    "check": "I1 short description rejected",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "I2 half coordinates rejected",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "I3 client cannot set is_demo",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "I4 timestamp without timezone rejected",
+    "ok": true,
+    "detail": null
+  },
+  {
+    "check": "I5 validation error is structured",
+    "ok": true,
+    "detail": {
+      "error": {
+        "code": "validation_error",
+        "message": "One or more fields are invalid.",
+        "details": [
+          {
+            "field": "body.description",
+            "reason": "String should have at least 10 characters"
+          }
+        ]
+      },
+      "meta": {
+        "request_id": "0bbbaee3-3f88-4819-992a-de979494ad40"
+      }
+    }
+  },
+  {
+    "check": "I6 duplicate submission rejected with 409",
+    "ok": true,
+    "detail": {
+      "error": {
+        "code": "duplicate_submission",
+        "message": "An identical report was submitted recently. Check the existing record instead of resubmitting.",
+        "details": [
+          {
+            "field": "incident_id",
+            "reason": "93591803-0060-4d0b-9e8d-b60ba8d2e10c"
+          }
+        ]
+      },
+      "meta": {
+        "request_id": "7731d121-4577-4400-ae23-d512c789f35c"
+      }
+    }
+  },
+  {
+    "check": "login operator@demo.resqnet.local",
+    "ok": true,
+    "detail": {
+      "data": {
+        "access_token": "[redacted]",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {
+          "id": "40000000-0000-4000-8000-000000000003",
+          "organization_id": "20000000-0000-4000-8000-000000000001",
+          "email": "operator@demo.resqnet.local",
+          "role": "rescue_operator"
+        }
+      },
+      "meta": {
+        "request_id": "f81090dc-afb2-4942-94dc-52d8b776bd23"
+      }
+    }
+  }
+]

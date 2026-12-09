@@ -1,0 +1,26 @@
+{
+  "title": "Overview · RESQNET-AI",
+  "hash": "#/overview",
+  "innerWidth": 360,
+  "innerHeight": 780,
+  "scrollWidth": 360,
+  "docHeight": 8938,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 14,
+  "singles": 5,
+  "headings": [
+    "Disaster intelligence overview",
+    "Global event map",
+    "Current events",
+    "Recent event timeline",
+    "Fri, 30 Oct 2026",
+    "Thu, 29 Oct 2026",
+    "Freshness breakdown",
+    "Provider health",
+    "Provider-signalled alerts"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 8938,
+  "consoleMessages": []
+}

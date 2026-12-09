@@ -1,0 +1,28 @@
+{
+  "title": "Overview · RESQNET-AI",
+  "hash": "#/overview",
+  "innerWidth": 1440,
+  "innerHeight": 1000,
+  "scrollWidth": 1425,
+  "docHeight": 3901,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 22,
+  "singles": 9,
+  "headings": [
+    "Disaster intelligence overview",
+    "Global event map",
+    "Current events",
+    "Recent event timeline",
+    "Fri, 30 Oct 2026",
+    "Thu, 29 Oct 2026",
+    "Freshness breakdown",
+    "Provider health",
+    "Provider-signalled alerts"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 3901,
+  "consoleMessages": [
+    "error: Failed to load resource: the server responded with a status of 404 (File not found)"
+  ]
+}

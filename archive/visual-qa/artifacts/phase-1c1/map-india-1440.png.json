@@ -1,0 +1,18 @@
+{
+  "title": "Global Disaster Map · RESQNET-AI",
+  "hash": "#/map",
+  "innerWidth": 1440,
+  "innerHeight": 1000,
+  "scrollWidth": 1425,
+  "docHeight": 1191,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 0,
+  "singles": 1,
+  "headings": [
+    "Global disaster map"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 1191,
+  "consoleMessages": []
+}

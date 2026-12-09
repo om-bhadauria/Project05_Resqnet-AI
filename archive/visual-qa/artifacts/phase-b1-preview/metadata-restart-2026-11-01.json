@@ -1,0 +1,78 @@
+{
+  "capturedAt": "2026-11-01T05:15:00Z",
+  "note": "Preview services were re-started after the previous session ended. Screenshots and metadata.json from 2026-10-31 remain unchanged. No application source, dependencies, database content, migrations, reports, or original B1 evidence were modified.",
+  "services": {
+    "backend": {
+      "url": "http://127.0.0.1:8130",
+      "pid": 12920,
+      "database": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/resqnet-preview.db",
+      "health": "200"
+    },
+    "livePreview": {
+      "url": "http://127.0.0.1:5190/",
+      "pid": 2712,
+      "outDir": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/live-dist",
+      "http": "200"
+    },
+    "showcasePreview": {
+      "url": "http://127.0.0.1:5191/",
+      "pid": 16212,
+      "outDir": "C:/Users/ombha/AppData/Local/Temp/resqnet-b1-preview-20261031/showcase-dist",
+      "http": "200"
+    },
+    "headlessChrome": {
+      "cdp": "http://127.0.0.1:9340",
+      "pid": 3880
+    }
+  },
+  "urls": {
+    "liveGeospatial": "http://127.0.0.1:5190/#/geospatial",
+    "liveGeospatialPanelOpen": "http://127.0.0.1:5190/#/geospatial?panel=open",
+    "liveGeospatialPanelClosed": "http://127.0.0.1:5190/#/geospatial?panel=closed",
+    "showcaseGeospatial": "http://127.0.0.1:5191/#/geospatial"
+  },
+  "liveData": {
+    "apiBase": "http://127.0.0.1:8130/api/v1",
+    "eventTotal": 446,
+    "defaultFreshnessAtCheck": "all 446 records are classified stale relative to 2026-11-01; default current filter shows 0",
+    "afterShowAllFreshness": {
+      "plotted": 446,
+      "matching": 446,
+      "inView": 95
+    },
+    "apiCallsObserved": [
+      "/api/v1/health",
+      "/api/v1/hazards",
+      "/api/v1/sources?limit=200",
+      "/api/v1/ingestion/refresh/status",
+      "/api/v1/events?limit=200&offset=0",
+      "/api/v1/events?limit=200&offset=200",
+      "/api/v1/events?limit=200&offset=400"
+    ]
+  },
+  "verification": {
+    "liveCanvas": true,
+    "livePanel": true,
+    "liveConsoleErrors": [],
+    "liveFailedRequests": [],
+    "showcaseCanvas": false,
+    "showcaseLeaflet": false,
+    "showcaseOfflineGuard": true,
+    "showcaseApiRequests": 0,
+    "showcaseTileRequests": 0,
+    "showcaseConsoleErrors": [],
+    "favicon404": "Chromium logs a pre-existing /favicon.ico 404 on both origins because the app ships no favicon; not an API or map error."
+  },
+  "screenshotsUnchanged": [
+    "artifacts/phase-b1-preview/00-live-smoke-1440.png",
+    "artifacts/phase-b1-preview/01-live-desktop-1440-panel-open.png",
+    "artifacts/phase-b1-preview/02-live-desktop-1440-panel-closed.png",
+    "artifacts/phase-b1-preview/03-live-mobile-390-panel-open.png",
+    "artifacts/phase-b1-preview/04-live-mobile-390-panel-closed.png",
+    "artifacts/phase-b1-preview/05-live-tablet-1024-panel-open.png",
+    "artifacts/phase-b1-preview/06-showcase-1440-offline.png",
+    "artifacts/phase-b1-preview/07-live-satellite-1440.png",
+    "artifacts/phase-b1-preview/08-live-terrain-1440.png",
+    "artifacts/phase-b1-preview/09-live-aoi-rectangle-1440.png"
+  ]
+}

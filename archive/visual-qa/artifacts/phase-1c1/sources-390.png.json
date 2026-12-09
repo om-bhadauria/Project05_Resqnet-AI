@@ -1,0 +1,22 @@
+{
+  "title": "Data Sources · RESQNET-AI",
+  "hash": "#/sources",
+  "innerWidth": 390,
+  "innerHeight": 844,
+  "scrollWidth": 390,
+  "docHeight": 3711,
+  "horizontalOverflow": false,
+  "offenders": [],
+  "clusters": 0,
+  "singles": 0,
+  "headings": [
+    "Data sources and provider health",
+    "GDACS",
+    "NASA EONET",
+    "USGS Earthquake Hazards Program",
+    "How these records are produced"
+  ],
+  "activeElement": "BODY",
+  "screenshotHeight": 3711,
+  "consoleMessages": []
+}
