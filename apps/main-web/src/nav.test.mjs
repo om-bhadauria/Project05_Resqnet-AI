@@ -78,19 +78,48 @@ test("only the implemented pages are enabled and routable", () => {
   ]);
 });
 
-test("every disabled module has no path and cannot navigate", () => {
-  const disabled = nav.allNavItems().filter((item) => !item.enabled);
-  assert.equal(disabled.length, 2);
+test("Rescue Teams points to the Rescue Operations Console and Audit Trail has Partial status without dead planned links", () => {
+  const nonInternal = nav.allNavItems().filter((item) => !item.enabled);
+  assert.equal(nonInternal.length, 2);
 
-  for (const item of disabled) {
-    assert.equal(item.path, "", `${item.label} must not carry a route`);
-    const selection = nav.handleNavSelection(item);
-    assert.deepEqual(selection, {
-      kind: "unavailable",
-      label: item.label,
-      message: "This module is planned but not yet available.",
-    });
-  }
+  const teams = nonInternal.find((item) => item.id === "teams");
+  assert.ok(teams);
+  assert.equal(teams.path, "");
+  assert.equal(teams.status, "external");
+  assert.equal(teams.statusLabel, "Rescue App");
+  assert.ok(teams.externalUrl && /^https?:\/\//.test(teams.externalUrl));
+  assert.doesNotMatch(teams.description, /not implemented/i);
+  assert.deepEqual(nav.handleNavSelection(teams), {
+    kind: "external",
+    label: "Rescue Teams",
+    url: teams.externalUrl,
+    message: teams.description,
+  });
+
+  const audit = nonInternal.find((item) => item.id === "audit");
+  assert.ok(audit);
+  assert.equal(audit.path, "");
+  assert.equal(audit.status, "partial");
+  assert.equal(audit.statusLabel, "Partial");
+  assert.equal(
+    audit.description,
+    "Backend audit APIs available; unified audit dashboard pending.",
+  );
+  assert.deepEqual(nav.handleNavSelection(audit), {
+    kind: "unavailable",
+    label: "Audit Trail",
+    status: "partial",
+    message: "Backend audit APIs available; unified audit dashboard pending.",
+  });
+
+  assert.equal(
+    nav.resolveRescueDashboardUrl("https://resqnet-rescue-dashboard.vercel.app/", true),
+    "https://resqnet-rescue-dashboard.vercel.app",
+  );
+  assert.equal(
+    nav.resolveRescueDashboardUrl("", true),
+    "https://resqnet-rescue-dashboard.vercel.app",
+  );
 });
 
 test("selecting an enabled module always returns its route", () => {

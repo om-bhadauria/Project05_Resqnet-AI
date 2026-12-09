@@ -183,3 +183,29 @@ test("formatRescueSummaryMetrics renders honest redacted summary or unavailable 
   assert.equal(ready.unitsStatus, "2 available / 2 assigned (4 total)");
   assert.equal(ready.classificationNote, "2 operational · 3 demo");
 });
+
+test("formatRescueSummaryMetrics guards malformed arrays and missing numeric fields without fabricating zeros", () => {
+  const malformedArray = publicHelpers.formatRescueSummaryMetrics([]);
+  assert.equal(malformedArray.activeTasks, "Unavailable");
+  assert.equal(malformedArray.completedTasks, "Unavailable");
+  assert.equal(malformedArray.unitsStatus, "Unavailable");
+  assert.equal(malformedArray.coordinatedIncidents, "Unavailable");
+
+  const partial = publicHelpers.formatRescueSummaryMetrics({
+    active_tasks: Number.NaN,
+    completed_tasks: -1,
+    teams_available: undefined,
+    teams_assigned: 0,
+    teams_total: 0,
+    active_incident_count: null,
+    operational_tasks: 2,
+    demo_tasks: undefined,
+    computed_at: null,
+  });
+  assert.equal(partial.activeTasks, "Unavailable");
+  assert.equal(partial.completedTasks, "Unavailable");
+  assert.equal(partial.unitsStatus, "Unavailable");
+  assert.equal(partial.coordinatedIncidents, "Unavailable");
+  assert.equal(partial.classificationNote, "Task breakdown unavailable");
+  assert.equal(partial.computedAtLabel, "Unavailable");
+});

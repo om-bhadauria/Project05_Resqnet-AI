@@ -246,9 +246,12 @@ function WebsiteShell() {
     [navigate, route.path, route.query],
   );
 
-  const handleModuleUnavailable = useCallback((label: string) => {
-    setNotice(`${label} — ${MODULE_UNAVAILABLE_MESSAGE}`);
-  }, []);
+  const handleModuleUnavailable = useCallback(
+    (label: string, detail?: string) => {
+      setNotice(`${label} — ${detail ?? MODULE_UNAVAILABLE_MESSAGE}`);
+    },
+    [],
+  );
 
   const handleDismissNotice = useCallback(() => {
     setNotice(null);

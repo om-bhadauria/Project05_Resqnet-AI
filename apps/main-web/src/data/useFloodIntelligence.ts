@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { describeApiError, useAppData } from "./AppDataContext";
-import { isAbortError } from "../lib/api";
-import type {
-  FloodAlertEvaluation,
-  FloodOverviewSummary,
-  FloodRiskAssessment,
-  FloodRiskLevel,
-  FloodSourceStatusItem,
-  FloodZoneItem,
+import { ApiError, isAbortError } from "../lib/api";
+import {
+  extractFloodWeatherUnavailable,
+  type FloodAlertEvaluation,
+  type FloodOverviewSummary,
+  type FloodRiskAssessment,
+  type FloodRiskLevel,
+  type FloodSourceStatusItem,
+  type FloodZoneItem,
 } from "../lib/floodIntelligence";
+import { formatRetryDuration } from "../lib/weather";
 import type { Envelope, LoadState, PaginatedEnvelope } from "../lib/types";
 
 export interface FloodIntelligenceState {
@@ -28,6 +30,7 @@ export interface FloodIntelligenceState {
   actionPending: boolean;
   actionError: string | null;
   actionNotice: string | null;
+  cooldownSeconds: number;
   reload: () => void;
   assessArea: (
     latitude: number,
@@ -74,7 +77,29 @@ export function useFloodIntelligence({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const [reloadToken, setReloadToken] = useState(0);
+  const [cooldownUntilMs, setCooldownUntilMs] = useState<number | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const assessController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (cooldownUntilMs === null) {
+      setCooldownSeconds(0);
+      return;
+    }
+    const tick = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((cooldownUntilMs - Date.now()) / 1000),
+      );
+      setCooldownSeconds(remaining);
+      if (remaining === 0) {
+        setCooldownUntilMs(null);
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntilMs]);
 
   useEffect(() => {
     if (!enabled || mode === "showcase") {
@@ -179,6 +204,17 @@ export function useFloodIntelligence({
       if (!enabled || mode === "showcase") {
         return;
       }
+      if (cooldownUntilMs !== null && Date.now() < cooldownUntilMs) {
+        const remaining = Math.max(
+          1,
+          Math.ceil((cooldownUntilMs - Date.now()) / 1000),
+        );
+        const durationText = formatRetryDuration(remaining) ?? `${remaining} seconds`;
+        setAssessError(
+          `Weather or API rate limit active. Wait ${durationText} before requesting another flood assessment.`,
+        );
+        return;
+      }
       const controller = new AbortController();
       assessController.current = controller;
       setAssessState("loading");
@@ -202,16 +238,27 @@ export function useFloodIntelligence({
           }
           setAssessment(res.data);
           setAssessState("ready");
+          const weatherInfo = extractFloodWeatherUnavailable(res.data);
+          if (weatherInfo?.isRateLimited) {
+            const waitSeconds = weatherInfo.retryAfterSeconds ?? 60;
+            if (waitSeconds > 0) {
+              setCooldownUntilMs(Date.now() + waitSeconds * 1000);
+            }
+          }
         })
         .catch((caught) => {
           if (isAbortError(caught) || controller.signal.aborted) {
             return;
           }
+          if (caught instanceof ApiError && caught.status === 429) {
+            const waitSeconds = caught.retryAfterSeconds ?? 60;
+            setCooldownUntilMs(Date.now() + waitSeconds * 1000);
+          }
           setAssessState("error");
           setAssessError(describeApiError(caught));
         });
     },
-    [client, enabled, mode],
+    [client, cooldownUntilMs, enabled, mode],
   );
 
   const persistAssessment = useCallback(
@@ -310,6 +357,7 @@ export function useFloodIntelligence({
     actionPending,
     actionError,
     actionNotice,
+    cooldownSeconds,
     reload,
     assessArea,
     persistAssessment,

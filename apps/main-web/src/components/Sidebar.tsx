@@ -25,7 +25,7 @@ export default function Sidebar({
   operatorHref: string;
   navOpen: boolean;
   onNavigate: (path: string) => void;
-  onModuleUnavailable: (label: string) => void;
+  onModuleUnavailable: (label: string, detail?: string) => void;
   onClose: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -149,15 +149,20 @@ export default function Sidebar({
             <ul className="rq-nav-list">
               {group.items.map((item) => {
                 const active = item.enabled && route === item.path;
+                const badgeText = item.statusLabel;
                 const content = (
                   <>
                     <span className="rq-nav-icon" aria-hidden="true">
                       <Icon name={item.icon} size={17} />
                     </span>
                     <span className="rq-nav-text">{item.label}</span>
-                    {item.enabled ? null : (
-                      <span className="rq-nav-state">Planned</span>
-                    )}
+                    {badgeText ? (
+                      <span
+                        className={`rq-nav-state rq-nav-state--${item.status}`}
+                      >
+                        {badgeText}
+                      </span>
+                    ) : null}
                   </>
                 );
                 return (
@@ -176,14 +181,36 @@ export default function Sidebar({
                       >
                         {content}
                       </a>
+                    ) : item.externalUrl ? (
+                      <a
+                        className="rq-nav-item rq-nav-item--external"
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`${item.label} — ${item.description}`}
+                        onClick={() => onClose()}
+                      >
+                        {content}
+                      </a>
                     ) : (
                       <button
                         type="button"
                         className="rq-nav-item rq-nav-item--button"
                         aria-disabled="true"
                         data-disabled="true"
-                        title={`${item.label} — ${MODULE_UNAVAILABLE_MESSAGE}`}
-                        onClick={() => onModuleUnavailable(item.label)}
+                        title={`${item.label} — ${
+                          item.status === "partial"
+                            ? item.description
+                            : MODULE_UNAVAILABLE_MESSAGE
+                        }`}
+                        onClick={() =>
+                          onModuleUnavailable(
+                            item.label,
+                            item.status === "partial"
+                              ? item.description
+                              : undefined,
+                          )
+                        }
                       >
                         {content}
                       </button>

@@ -3,12 +3,14 @@ import "../styles/intelligence.css";
 import { useAppData } from "../data/AppDataContext";
 import { useResources } from "../data/useResources";
 import StatePanel from "../components/StatePanel";
+import { resolveDirectoryState } from "../lib/pageStates";
 import { formatTimestamp } from "../lib/format";
 import {
   EMPTY_RESOURCE_FILTERS,
   canApproveOrAllocateResources,
   canOperateResources,
   canVerifyResources,
+  canViewOrgResources,
   filterInventoryItems,
   formatResourceQuantity,
   validateStockObservationInputs,
@@ -86,6 +88,18 @@ export default function ResourcesPage({
   }
 
   if (!api.authorized) {
+    const authDescriptor = resolveDirectoryState({
+      entityPlural: "organization emergency resources",
+      isLoading: false,
+      totalCount: 0,
+      visibleCount: 0,
+      error: null,
+      requiresAuth: true,
+      signedIn: api.signedIn,
+      hasOrganization: Boolean(api.organizationId),
+      authorizedRole: canViewOrgResources(api.role),
+      emptyRecordsMessage: "",
+    });
     return (
       <div className="rq-page">
         <header className="rq-page-head">
@@ -95,9 +109,13 @@ export default function ResourcesPage({
           </div>
         </header>
         <StatePanel
-          kind="info"
-          title="Authorized organization credentials required"
-          message="Inventory quantities, storage facilities, requests, and dispatch logs are protected per organization and never exposed to public or citizen views."
+          kind={authDescriptor?.panelKind ?? "info"}
+          title={authDescriptor?.title ?? "Authorized organization credentials required"}
+          message={
+            authDescriptor?.message ??
+            "Inventory quantities, storage facilities, requests, and dispatch logs are protected per organization and never exposed to public or citizen views."
+          }
+          detail={authDescriptor?.detail}
           action={
             onNavigate ? (
               <button
@@ -298,13 +316,7 @@ export default function ResourcesPage({
 
       {/* Filters */}
       <section className="rq-card" style={{ marginBottom: 16 }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: 10,
-          }}
-        >
+        <div className="rq-filter-grid">
           <label className="rq-field">
             <span className="rq-field-label">Search Inventory</span>
             <input
@@ -367,14 +379,67 @@ export default function ResourcesPage({
         </div>
       </section>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 16 }}>
+      <div className="rq-split-grid rq-split-grid--resources">
         {/* Left: Inventory Lots & Requests */}
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
           <div className="rq-card">
             <h3>Inventory Lots ({filteredInventory.length})</h3>
-            {filteredInventory.length === 0 ? (
-              <p className="rq-muted">No inventory lots match current filters.</p>
-            ) : (
+            {(() => {
+              const verifiedLots = api.inventory.filter(
+                (item) => item.verification_status === "verified",
+              ).length;
+              const invDescriptor = resolveDirectoryState({
+                entityPlural: "inventory lots",
+                isLoading: api.isLoading,
+                totalCount: api.inventory.length,
+                visibleCount: filteredInventory.length,
+                verifiedCount: verifiedLots,
+                error: api.errorInfo,
+                showcase: api.isShowcase,
+                offline: api.isOffline,
+                hasLoaded: api.hasLoaded,
+                offlineDetail: api.offlineDetail,
+                emptyRecordsMessage:
+                  "No inventory lots are recorded for this organization yet. An empty inventory differs from an Unknown stock observation on a recorded lot (null quantities remain Unknown, never zero).",
+                noVerifiedMessage:
+                  "Inventory lots exist, but none currently hold verified physical stock counts or match active filters.",
+                emptyFilteredMessage:
+                  "No inventory lots match the current search, category, verification, or expiry filters.",
+              });
+              if (invDescriptor) {
+                return (
+                  <StatePanel
+                    kind={invDescriptor.panelKind}
+                    compact
+                    title={invDescriptor.title}
+                    message={invDescriptor.message}
+                    detail={invDescriptor.detail}
+                    action={
+                      invDescriptor.kind === "empty_filtered" ||
+                      invDescriptor.kind === "no_verified" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => setFilters(EMPTY_RESOURCE_FILTERS)}
+                        >
+                          Clear Filters
+                        </button>
+                      ) : invDescriptor.kind !== "loading" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => void api.refresh()}
+                        >
+                          Retry
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                );
+              }
+              return null;
+            })()}
+            {filteredInventory.length > 0 && (
               <div style={{ display: "grid", gap: 10 }}>
                 {filteredInventory.map((item) => (
                   <div
@@ -435,8 +500,17 @@ export default function ResourcesPage({
           <div className="rq-card">
             <h3>Resource Requests &amp; Fulfillment Lifecycle ({api.requests.length})</h3>
             <p className="rq-muted">
+              Request → Approval → Allocation → Dispatch → Delivery → Physical Verification.
               Only Coordinator/Administrator accounts may approve or allocate stock. Only Verifier accounts may verify final deliveries.
             </p>
+            {api.requests.length === 0 && !api.isLoading && !api.errorInfo && (
+              <StatePanel
+                kind="empty"
+                compact
+                title="No resource requests yet"
+                message="Authorized operators can submit requests linking a rescue task, hospital, or shelter without skipping approval or physical delivery verification."
+              />
+            )}
             <div style={{ display: "grid", gap: 10 }}>
               {api.requests.map((req) => (
                 <div
@@ -596,7 +670,7 @@ export default function ResourcesPage({
         </section>
 
         {/* Right: Storage Locations, Forms & Movements */}
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
           <div className="rq-card">
             <h3>Storage Locations ({api.storages.length})</h3>
             {api.storages.map((loc) => (
@@ -643,15 +717,15 @@ export default function ResourcesPage({
                     </option>
                   ))}
                 </select>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  <input placeholder="Total recorded (blank=Unknown)" value={obsTotal} onChange={(e) => setObsTotal(e.target.value)} />
-                  <input placeholder="Available usable (blank=auto/Unknown)" value={obsAvail} onChange={(e) => setObsAvail(e.target.value)} />
+                <div className="rq-form-grid-2">
+                  <input placeholder="Total qty (blank=Unknown)" value={obsTotal} onChange={(e) => setObsTotal(e.target.value)} />
+                  <input placeholder="Usable qty (blank=Unknown)" value={obsAvail} onChange={(e) => setObsAvail(e.target.value)} />
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="rq-form-grid-2">
                   <input placeholder="Batch / Lot #" value={obsBatch} onChange={(e) => setObsBatch(e.target.value)} />
-                  <input placeholder="Expiry ISO (if applicable)" value={obsExpDate} onChange={(e) => setObsExpDate(e.target.value)} />
+                  <input placeholder="Expiry ISO (optional)" value={obsExpDate} onChange={(e) => setObsExpDate(e.target.value)} />
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="rq-form-grid-2">
                   <input placeholder="Damaged qty" value={obsDamaged} onChange={(e) => setObsDamaged(e.target.value)} />
                   <input placeholder="Expired qty" value={obsExpired} onChange={(e) => setObsExpired(e.target.value)} />
                 </div>
@@ -671,7 +745,7 @@ export default function ResourcesPage({
                     </option>
                   ))}
                 </select>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="rq-form-grid-2">
                   <select value={reqOrigin} onChange={(e) => setReqOrigin(e.target.value)}>
                     <option value="shelter">Shelter</option>
                     <option value="hospital">Hospital</option>
@@ -690,7 +764,7 @@ export default function ResourcesPage({
               <form className="rq-card" onSubmit={(e) => void submitResource(e)} style={{ display: "grid", gap: 8 }}>
                 <h3>Register Resource / Storage</h3>
                 <input placeholder="Resource name…" value={resName} onChange={(e) => setResName(e.target.value)} />
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="rq-form-grid-2">
                   <select value={resCat} onChange={(e) => setResCat(e.target.value as ResourceCategory)}>
                     <option value="drinking_water">Drinking Water</option>
                     <option value="food_rations">Food Rations</option>
@@ -708,7 +782,7 @@ export default function ResourcesPage({
                     <option value="kits">Kits</option>
                   </select>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="rq-form-grid-2">
                   <select value={resCrit} onChange={(e) => setResCrit(e.target.value as ResourceCriticality)}>
                     <option value="critical">Critical</option>
                     <option value="high">High</option>

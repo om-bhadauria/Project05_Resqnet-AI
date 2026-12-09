@@ -276,6 +276,12 @@ export interface PublicRescueSummary {
   disclaimer: string;
 }
 
+function finiteMetric(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
+}
+
 export function formatRescueSummaryMetrics(summary: PublicRescueSummary | null): {
   activeTasks: string;
   completedTasks: string;
@@ -284,7 +290,7 @@ export function formatRescueSummaryMetrics(summary: PublicRescueSummary | null):
   classificationNote: string;
   computedAtLabel: string;
 } {
-  if (!summary) {
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
     return {
       activeTasks: "Unavailable",
       completedTasks: "Unavailable",
@@ -294,12 +300,31 @@ export function formatRescueSummaryMetrics(summary: PublicRescueSummary | null):
       computedAtLabel: "Not loaded",
     };
   }
+  const active = finiteMetric(summary.active_tasks);
+  const completed = finiteMetric(summary.completed_tasks);
+  const avail = finiteMetric(summary.teams_available);
+  const assigned = finiteMetric(summary.teams_assigned);
+  const teamsTotal = finiteMetric(summary.teams_total);
+  const coordinated = finiteMetric(summary.active_incident_count);
+  const opTasks = finiteMetric(summary.operational_tasks);
+  const demoTasks = finiteMetric(summary.demo_tasks);
+
   return {
-    activeTasks: String(summary.active_tasks),
-    completedTasks: String(summary.completed_tasks),
-    unitsStatus: `${summary.teams_available} available / ${summary.teams_assigned} assigned (${summary.teams_total} total)`,
-    coordinatedIncidents: String(summary.active_incident_count),
-    classificationNote: `${summary.operational_tasks} operational · ${summary.demo_tasks} demo`,
-    computedAtLabel: formatTimestamp(summary.computed_at),
+    activeTasks: active !== null ? String(active) : "Unavailable",
+    completedTasks: completed !== null ? String(completed) : "Unavailable",
+    unitsStatus:
+      avail !== null && assigned !== null && teamsTotal !== null
+        ? `${avail} available / ${assigned} assigned (${teamsTotal} total)`
+        : "Unavailable",
+    coordinatedIncidents:
+      coordinated !== null ? String(coordinated) : "Unavailable",
+    classificationNote:
+      opTasks !== null && demoTasks !== null
+        ? `${opTasks} operational · ${demoTasks} demo`
+        : "Task breakdown unavailable",
+    computedAtLabel:
+      typeof summary.computed_at === "string"
+        ? formatTimestamp(summary.computed_at)
+        : "Unavailable",
   };
 }

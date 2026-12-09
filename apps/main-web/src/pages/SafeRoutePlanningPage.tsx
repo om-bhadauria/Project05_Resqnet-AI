@@ -200,11 +200,16 @@ export default function SafeRoutePlanningPage({
               </p>
             )}
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span className="rq-badge rq-badge--neutral">
               Closures loaded: {routing.closures.length}
             </span>
-            {routing.providerStatus?.supports_avoidance ? (
+            {!routing.providerStatus ? null : !routing.providerStatus.configured ||
+              routing.providerStatus.status !== "ready" ? (
+              <span className="rq-badge rq-badge--bad">
+                Provider unconfigured — routing unavailable
+              </span>
+            ) : routing.providerStatus.supports_avoidance ? (
               <span className="rq-badge rq-badge--ok">Polygon avoidance supported</span>
             ) : (
               <span className="rq-badge rq-badge--warn">Post-route closure flagging only</span>
@@ -213,12 +218,26 @@ export default function SafeRoutePlanningPage({
         </div>
       </section>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 380px) 1fr", gap: 16, alignItems: "start" }}>
+      {routing.providerStatus &&
+        (!routing.providerStatus.configured ||
+          routing.providerStatus.status !== "ready") && (
+          <section style={{ marginBottom: 16 }}>
+            <StatePanel
+              kind="info"
+              compact
+              title="Live routing provider unavailable"
+              message="Route assessment cannot currently be completed because server routing is disabled/unconfigured."
+              detail={`${routing.providerStatus.note} Server provider configuration (OSRM or OpenRouteService) is required. RESQNET never substitutes straight-line paths or synthetic route geometry, and existing route-risk limitations (corridor hazard coverage gaps and non-safety guarantees) remain applicable.`}
+            />
+          </section>
+        )}
+
+      <div className="rq-split-grid rq-split-grid--controls">
         {/* Controls Column */}
         <section className="rq-card">
           <h2>Plan &amp; Assess Route</h2>
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <button
                 type="button"
                 className={`rq-button ${pickTarget === "origin" ? "" : "rq-button--ghost"}`}
@@ -239,7 +258,7 @@ export default function SafeRoutePlanningPage({
               <span className="rq-field-label">Origin Label</span>
               <input value={originLabel} onChange={(e) => setOriginLabel(e.target.value)} />
             </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="rq-form-grid-2">
               <label className="rq-field">
                 <span className="rq-field-label">Origin Lat</span>
                 <input value={originLat} onChange={(e) => setOriginLat(e.target.value)} />
@@ -304,7 +323,7 @@ export default function SafeRoutePlanningPage({
                 </button>
               </div>
             )}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="rq-form-grid-2">
               <label className="rq-field">
                 <span className="rq-field-label">Destination Lat</span>
                 <input
@@ -329,7 +348,7 @@ export default function SafeRoutePlanningPage({
               </label>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="rq-form-grid-2">
               <label className="rq-field">
                 <span className="rq-field-label">Travel Mode</span>
                 <select value={travelMode} onChange={(e) => setTravelMode(e.target.value as TravelMode)}>
@@ -366,11 +385,46 @@ export default function SafeRoutePlanningPage({
               Overlay predicted flood-risk exposure
             </label>
 
-            {formError && <p className="rq-tone-bad">{formError}</p>}
-            {routing.error && <p className="rq-tone-bad">{routing.error}</p>}
+            {formError && (
+              <StatePanel kind="error" compact title="Coordinate validation" message={formError} />
+            )}
+            {routing.error && (
+              <StatePanel
+                kind={routing.errorInfo?.kind === "network" ? "offline" : "error"}
+                compact
+                title={
+                  routing.providerUnavailableResponse
+                    ? "Routing service unavailable (HTTP 503)"
+                    : routing.errorInfo?.title ?? "Route calculation failed"
+                }
+                message={routing.error}
+                detail={
+                  routing.providerUnavailableResponse
+                    ? "Configure RESQNET_ROUTING_PROVIDER on the backend to enable road-network routing. No straight-line path or synthetic route was returned."
+                    : undefined
+                }
+              />
+            )}
 
-            <button type="submit" className="rq-button" disabled={routing.isCalculating}>
-              {routing.isCalculating ? "Evaluating Routes…" : "Calculate & Assess Routes"}
+            <button
+              type="submit"
+              className="rq-button"
+              disabled={
+                routing.isCalculating ||
+                Boolean(
+                  routing.providerStatus &&
+                    (!routing.providerStatus.configured ||
+                      routing.providerStatus.status !== "ready"),
+                )
+              }
+            >
+              {routing.isCalculating
+                ? "Evaluating Routes…"
+                : routing.providerStatus &&
+                    (!routing.providerStatus.configured ||
+                      routing.providerStatus.status !== "ready")
+                  ? "Routing Provider Unconfigured"
+                  : "Calculate & Assess Routes"}
             </button>
           </form>
 
@@ -418,11 +472,11 @@ export default function SafeRoutePlanningPage({
         </section>
 
         {/* Map & Segment Evidence Column */}
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
           <div className="rq-card" style={{ padding: 0, overflow: "hidden" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 14px", borderBottom: "1px solid rgba(148,163,184,0.2)" }}>
+            <div className="rq-map-panel-head">
               <strong>Interactive Corridor Map</strong>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {(["default", "satellite", "terrain"] as BasemapId[]).map((b) => (
                   <button
                     key={b}

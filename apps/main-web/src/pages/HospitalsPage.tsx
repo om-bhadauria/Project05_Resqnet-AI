@@ -33,6 +33,7 @@ import {
   type OperationalStatus,
 } from "../lib/hospitals";
 import StatePanel from "../components/StatePanel";
+import { resolveDirectoryState } from "../lib/pageStates";
 
 const EMPTY_NEARBY = new Map<string, number>();
 
@@ -426,11 +427,7 @@ export default function HospitalsPage({
           </p>
           <form
             onSubmit={handleRegisterSubmit}
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 10,
-            }}
+            className="rq-form-grid-auto"
           >
             <label>
               <span>Facility Name *</span>
@@ -590,16 +587,10 @@ export default function HospitalsPage({
 
       {/* Filter & Proximity Search Controls */}
       <section className="rq-card" style={{ marginBottom: 16 }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-            gap: 10,
-          }}
-        >
+        <div className="rq-filter-grid">
           <input
             className="rq-input"
-            placeholder="Search name, city, capability…"
+            placeholder="Search name or city…"
             value={filters.q}
             onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
           />
@@ -646,7 +637,7 @@ export default function HospitalsPage({
           </select>
           <input
             className="rq-input"
-            placeholder="Filter specialty (e.g. trauma, icu)"
+            placeholder="Specialty (e.g. trauma)"
             value={filters.capability}
             onChange={(e) =>
               setFilters((f) => ({ ...f, capability: e.target.value }))
@@ -667,34 +658,23 @@ export default function HospitalsPage({
             <option value="demo_only">Seeded Demo only</option>
           </select>
         </div>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 8,
-            marginTop: 10,
-            alignItems: "center",
-          }}
-        >
+        <div className="rq-proximity-row">
           <span className="rq-muted">Proximity rank (straight-line km):</span>
           <input
-            className="rq-input"
-            style={{ width: 130 }}
+            className="rq-input rq-proximity-input"
             placeholder="Ref Lat (12.97)"
             value={proxLat}
             onChange={(e) => setProxLat(e.target.value)}
           />
           <input
-            className="rq-input"
-            style={{ width: 130 }}
+            className="rq-input rq-proximity-input"
             placeholder="Ref Lon (77.59)"
             value={proxLon}
             onChange={(e) => setProxLon(e.target.value)}
           />
           <input
-            className="rq-input"
-            style={{ width: 130 }}
-            placeholder="Radius km (opt)"
+            className="rq-input rq-proximity-input"
+            placeholder="Radius (km)"
             value={proxRadiusKm}
             onChange={(e) => setProxRadiusKm(e.target.value)}
           />
@@ -736,25 +716,10 @@ export default function HospitalsPage({
       </section>
 
       {/* Main Map + Directory + Detail Layout */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(320px, 1fr) minmax(340px, 440px)",
-          gap: 16,
-          alignItems: "start",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="rq-split-grid">
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
           <section className="rq-card" style={{ padding: 0, overflow: "hidden" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 14px",
-                borderBottom: "1px solid var(--rq-line)",
-              }}
-            >
+            <div className="rq-map-panel-head">
               <strong>Facility Spatial Map ({mapOverlays.length})</strong>
               <select
                 className="rq-input"
@@ -815,14 +780,71 @@ export default function HospitalsPage({
             <h2 style={{ marginTop: 0 }}>
               Facility Directory ({visibleFacilities.length})
             </h2>
-            {visibleFacilities.length === 0 ? (
-              <StatePanel
-                kind="empty"
-                compact
-                title="No matching medical facilities"
-                message="Adjust search or filters, or sign in to view unverified organization facilities."
-              />
-            ) : (
+            {(() => {
+              const verifiedCount = hospitals.facilities.filter(
+                (f) => f.verification_status === "verified",
+              ).length;
+              const descriptor = resolveDirectoryState({
+                entityPlural: "medical facilities",
+                isLoading: hospitals.isLoading,
+                totalCount: hospitals.facilities.length,
+                visibleCount: visibleFacilities.length,
+                verifiedCount,
+                error: hospitals.errorInfo,
+                showcase: hospitals.isShowcase,
+                offline: hospitals.isOffline,
+                hasLoaded: hospitals.hasLoaded,
+                offlineDetail: hospitals.offlineDetail,
+                emptyRecordsMessage: hospitals.signedIn
+                  ? "No medical facilities are registered for this organization yet. Register a facility or wait for verifier review."
+                  : "No verified public medical facilities are currently published. Unverified submissions remain restricted until verified by an authorized verifier.",
+                noVerifiedMessage:
+                  "Pending/unverified facilities exist or public feed is awaiting verifier confirmation; zero verified facilities match active filters.",
+                emptyFilteredMessage:
+                  "No loaded medical facilities match your current search or filters. Unknown bed capacity remains Unknown.",
+              });
+              if (descriptor) {
+                return (
+                  <StatePanel
+                    kind={descriptor.panelKind}
+                    compact
+                    title={descriptor.title}
+                    message={descriptor.message}
+                    detail={descriptor.detail}
+                    action={
+                      descriptor.kind === "auth" ? (
+                        <button
+                          type="button"
+                          className="rq-button"
+                          onClick={() => onNavigate("/operator?returnTo=%2Fhospitals")}
+                        >
+                          Open Operator Access
+                        </button>
+                      ) : descriptor.kind === "empty_filtered" ||
+                        descriptor.kind === "no_verified" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => setFilters(EMPTY_FACILITY_FILTERS)}
+                        >
+                          Clear Filters
+                        </button>
+                      ) : descriptor.kind !== "loading" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => void hospitals.refresh()}
+                        >
+                          Retry
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                );
+              }
+              return null;
+            })()}
+            {visibleFacilities.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {visibleFacilities.map((facility) => {
                   const active = selected?.id === facility.id;
@@ -1115,13 +1137,7 @@ export default function HospitalsPage({
                     <p className="rq-muted" style={{ fontSize: "0.78rem", margin: "0 0 6px" }}>
                       Leave unknown values blank (sent as null, never 0).
                     </p>
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 8,
-                      }}
-                    >
+                    <div className="rq-form-grid-2">
                       <input
                         className="rq-input"
                         placeholder="Available beds (blank=unknown)"

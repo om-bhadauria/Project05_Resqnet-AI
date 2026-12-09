@@ -9,7 +9,8 @@
 
 import type { IncidentMarkerModel, RiskZonePolygon } from "@resqnet/web-geospatial";
 import type { PublicIncident } from "./publicIncidents";
-import type { DisasterEvent } from "./types";
+import type { DisasterEvent, WeatherContext } from "./types";
+import { describeWeatherUnavailable, type WeatherUnavailableDetails } from "./weather";
 
 export type FloodRiskLevel =
   | "low"
@@ -58,6 +59,8 @@ export interface FloodWeatherInputs {
   weather_code: number | null;
   cache_status: "hit" | "miss" | "bypass" | null;
   external_keyed_provider_status: "unconfigured" | "configured_not_implemented";
+  unavailable_reason?: WeatherContext["reason"];
+  retry_after_seconds?: number | null;
 }
 
 export interface FloodObservedEvidence {
@@ -224,6 +227,57 @@ export function formatRainMm(value: number | null | undefined, unit = "mm"): str
     return "Unavailable";
   }
   return `${value.toFixed(1)} ${unit}`;
+}
+
+export function extractFloodWeatherUnavailable(
+  assessment: Pick<FloodRiskAssessment, "weather_inputs" | "limitations"> | null,
+  activeCooldownSeconds: number | null = null,
+): WeatherUnavailableDetails | null {
+  if (!assessment || assessment.weather_inputs.status !== "unavailable") {
+    return null;
+  }
+  let reason: WeatherContext["reason"] =
+    assessment.weather_inputs.unavailable_reason ?? null;
+  const matchingLimitation =
+    assessment.limitations.find((line) =>
+      line.toLowerCase().includes("weather data unavailable"),
+    ) ?? "";
+  if (!reason && matchingLimitation) {
+    const match = /weather data unavailable \(([^)]+)\)/i.exec(matchingLimitation);
+    const parsed = match?.[1]?.trim();
+    if (
+      parsed === "disabled" ||
+      parsed === "timeout" ||
+      parsed === "rate_limited" ||
+      parsed === "provider_error" ||
+      parsed === "invalid_response"
+    ) {
+      reason = parsed;
+    }
+  }
+  let retrySeconds = assessment.weather_inputs.retry_after_seconds ?? null;
+  if (retrySeconds === null && matchingLimitation) {
+    const retryMatch = /retry[_ ]after(?:_seconds)?[=:\s]+(\d+)/i.exec(
+      matchingLimitation,
+    );
+    if (retryMatch) {
+      retrySeconds = Number.parseInt(retryMatch[1], 10);
+    }
+  }
+  if (retrySeconds === null && reason === "rate_limited") {
+    retrySeconds = 60;
+  }
+  return describeWeatherUnavailable(
+    {
+      status: "unavailable",
+      reason,
+      message:
+        matchingLimitation ||
+        "Weather provider inputs are unavailable for this flood evaluation.",
+      retry_after_seconds: retrySeconds,
+    },
+    activeCooldownSeconds,
+  );
 }
 
 export function isValidPolygonGeometry(

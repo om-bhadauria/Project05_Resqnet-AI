@@ -387,6 +387,25 @@
   background: var(--rq-line);
 }
 
+@media (max-height: 960px) {
+  .rq-ov-toolbar {
+    top: 10px;
+    gap: 2px;
+    width: 40px;
+    max-height: calc(100% - 92px);
+    padding: 4px;
+  }
+
+  .rq-ov-tool {
+    width: 29px;
+    height: 26px;
+  }
+
+  .rq-ov-tool-separator {
+    margin: 1px 0;
+  }
+}
+
 .rq-ov-flyout {
   position: absolute;
   top: 0;
@@ -521,7 +540,8 @@
   gap: 1px;
 }
 
-.rq-ov-module-list button {
+.rq-ov-module-list button,
+.rq-ov-module-list a {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -533,14 +553,17 @@
   color: var(--rq-text-secondary);
   font-size: 0.68rem;
   text-align: left;
+  text-decoration: none;
 }
 
-.rq-ov-module-list button:hover {
+.rq-ov-module-list button:hover,
+.rq-ov-module-list a:hover {
   background: var(--rq-nav-hover-bg);
   color: var(--rq-text);
 }
 
-.rq-ov-module-list button svg {
+.rq-ov-module-list button svg,
+.rq-ov-module-list a svg {
   flex: 0 0 auto;
   color: var(--rq-text-faint);
 }

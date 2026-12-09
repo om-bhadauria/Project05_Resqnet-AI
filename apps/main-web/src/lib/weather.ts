@@ -317,7 +317,7 @@ export function weatherUnavailableReasonLabel(
     case "timeout":
       return "The provider did not answer before the adapter timeout.";
     case "rate_limited":
-      return "The provider rate-limited this request.";
+      return "The weather provider rate-limited requests.";
     case "provider_error":
       return "The provider returned an error.";
     case "invalid_response":
@@ -325,6 +325,76 @@ export function weatherUnavailableReasonLabel(
     default:
       return "The provider did not return a usable response.";
   }
+}
+
+/**
+ * Format a retry interval in whole seconds into human-readable text without
+ * fabricating intervals when none was provided.
+ */
+export function formatRetryDuration(
+  seconds: number | null | undefined,
+): string | null {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+  const whole = Math.ceil(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const secs = whole % 60;
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(`${hours} ${hours === 1 ? "hour" : "hours"}`);
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+  }
+  if (secs > 0 && hours === 0) {
+    parts.push(`${secs} ${secs === 1 ? "second" : "seconds"}`);
+  }
+  return parts.join(" ") || "1 second";
+}
+
+export interface WeatherUnavailableDetails {
+  title: string;
+  message: string;
+  detail: string;
+  isRateLimited: boolean;
+  retryAfterSeconds: number | null;
+  retryDurationLabel: string | null;
+}
+
+export function describeWeatherUnavailable(
+  context: Pick<
+    WeatherContext,
+    "status" | "reason" | "message" | "retry_after_seconds"
+  >,
+  activeCooldownSeconds: number | null = null,
+): WeatherUnavailableDetails | null {
+  if (context.status !== "unavailable") {
+    return null;
+  }
+  const isRateLimited = context.reason === "rate_limited";
+  const effectiveSeconds =
+    activeCooldownSeconds && activeCooldownSeconds > 0
+      ? activeCooldownSeconds
+      : context.retry_after_seconds ?? null;
+  const duration = formatRetryDuration(effectiveSeconds);
+  const reasonLine = weatherUnavailableReasonLabel(context.reason);
+  const retrySentence = isRateLimited
+    ? duration
+      ? ` Wait ${duration} before retrying to avoid repeated rate-limit rejections.`
+      : " Wait before retrying to avoid repeated rate-limit rejections."
+    : "";
+  return {
+    title: isRateLimited
+      ? "Weather provider rate-limited"
+      : "Weather context unavailable",
+    message: context.message || reasonLine,
+    detail: `${reasonLine}${retrySentence} Missing rainfall and forecast values stay explicitly unavailable and are never fabricated.`,
+    isRateLimited,
+    retryAfterSeconds: effectiveSeconds,
+    retryDurationLabel: duration,
+  };
 }
 
 export function validWeatherTarget(

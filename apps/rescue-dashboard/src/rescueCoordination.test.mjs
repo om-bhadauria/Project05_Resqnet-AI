@@ -7,6 +7,7 @@ import {
   filterTasks,
   filterTimelineEvents,
   isCoordinationRole,
+  resolveRescueCollectionNotice,
   sortTasks,
 } from "./rescueState.ts";
 
@@ -109,4 +110,91 @@ test("requeued pending task without rejecting team is active and ready for reass
   assert.equal(active?.id, "t-requeued");
   assert.equal(active?.assigned_team_id, null);
   assert.equal(active?.version, 4);
+});
+
+test("resolveRescueCollectionNotice separates org context, permission, error, loading, empty org, and filtered states", () => {
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "",
+      isOperator: true,
+      loaded: true,
+      totalCount: 0,
+      visibleCount: 0,
+      error: null,
+    })?.kind,
+    "organization",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: false,
+      loaded: true,
+      totalCount: 0,
+      visibleCount: 0,
+      error: null,
+    })?.kind,
+    "permission",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: true,
+      loaded: false,
+      totalCount: 0,
+      visibleCount: 0,
+      error: "API unreachable",
+    })?.kind,
+    "error",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: true,
+      loaded: false,
+      totalCount: 0,
+      visibleCount: 0,
+      error: null,
+    })?.kind,
+    "loading",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: true,
+      loaded: true,
+      totalCount: 0,
+      visibleCount: 0,
+      error: null,
+    })?.kind,
+    "empty_records",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: true,
+      loaded: true,
+      totalCount: 2,
+      visibleCount: 0,
+      error: null,
+    })?.kind,
+    "empty_filtered",
+  );
+  assert.equal(
+    resolveRescueCollectionNotice({
+      entityPlural: "rescue teams",
+      organizationId: "org-1",
+      isOperator: true,
+      loaded: true,
+      totalCount: 2,
+      visibleCount: 1,
+      error: null,
+    }),
+    null,
+  );
 });

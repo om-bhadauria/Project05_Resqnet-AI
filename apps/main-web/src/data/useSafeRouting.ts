@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAppData } from "./AppDataContext";
-import { errorMessage, isAbortError } from "../lib/api";
+import { ApiError, classifyApiError, errorMessage, isAbortError, type ClassifiedApiError } from "../lib/api";
 import type { Envelope } from "../lib/types";
 import type {
   RoadClosureItem,
@@ -35,6 +35,8 @@ export function useSafeRouting() {
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isCalculating, setIsCalculating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<ClassifiedApiError | null>(null);
+  const [providerUnavailableResponse, setProviderUnavailableResponse] = useState(false);
 
   const loadMetadata = useCallback(
     async (signal?: AbortSignal) => {
@@ -47,9 +49,13 @@ export function useSafeRouting() {
         ]);
         setProviderStatus(provRes.data);
         setClosures(closRes.data);
+        setProviderUnavailableResponse(
+          !provRes.data.configured || provRes.data.status !== "ready",
+        );
       } catch (err) {
         if (!isAbortError(err)) {
           setError(errorMessage(err));
+          setErrorInfo(classifyApiError(err));
         }
       } finally {
         setIsLoadingStatus(false);
@@ -72,6 +78,8 @@ export function useSafeRouting() {
       }
       setIsCalculating(true);
       setError(null);
+      setErrorInfo(null);
+      setRouteResult(null);
       try {
         const response = await app.client.post<Envelope<RouteCalculationData>>(
           "/routing/calculate",
@@ -110,9 +118,15 @@ export function useSafeRouting() {
           },
         );
         setRouteResult(response.data);
+        setProviderUnavailableResponse(false);
         return response.data;
       } catch (err) {
+        setRouteResult(null);
         setError(errorMessage(err));
+        setErrorInfo(classifyApiError(err));
+        if (err instanceof ApiError && err.status === 503) {
+          setProviderUnavailableResponse(true);
+        }
         return null;
       } finally {
         setIsCalculating(false);
@@ -128,6 +142,8 @@ export function useSafeRouting() {
     isLoadingStatus,
     isCalculating,
     error,
+    errorInfo,
+    providerUnavailableResponse,
     calculateRoute,
     refreshMetadata: loadMetadata,
   };

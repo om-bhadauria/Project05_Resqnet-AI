@@ -24,7 +24,8 @@ import {
   weatherTargetFromQuery,
   weatherTargetLabel,
   weatherTargetPrecise,
-  weatherUnavailableReasonLabel,
+  describeWeatherUnavailable,
+  formatRetryDuration,
   withWeatherTarget,
   type WeatherRow,
   type WeatherTarget,
@@ -558,33 +559,44 @@ export default function WeatherPage({
                 <button
                   type="button"
                   className="rq-button"
+                  disabled={weather.cooldownSeconds > 0}
                   onClick={weather.retry}
                 >
-                  Retry weather request
+                  {weather.cooldownSeconds > 0
+                    ? `Retry in ${formatRetryDuration(weather.cooldownSeconds)}`
+                    : "Retry weather request"}
                 </button>
               }
             />
           ) : context ? (
             <>
-              {context.status === "unavailable" ? (
-                <StatePanel
-                  kind="info"
-                  title="Weather context unavailable"
-                  message={context.message}
-                  detail={`${weatherUnavailableReasonLabel(
-                    context.reason,
-                  )} No values are substituted and no forecast is generated.`}
-                  action={
-                    <button
-                      type="button"
-                      className="rq-button"
-                      onClick={weather.retry}
-                    >
-                      Retry
-                    </button>
-                  }
-                />
-              ) : null}
+              {(() => {
+                const unavailable = describeWeatherUnavailable(
+                  context,
+                  weather.cooldownSeconds,
+                );
+                if (!unavailable) return null;
+                return (
+                  <StatePanel
+                    kind={unavailable.isRateLimited ? "error" : "info"}
+                    title={unavailable.title}
+                    message={unavailable.message}
+                    detail={unavailable.detail}
+                    action={
+                      <button
+                        type="button"
+                        className="rq-button"
+                        disabled={weather.cooldownSeconds > 0}
+                        onClick={weather.retry}
+                      >
+                        {weather.cooldownSeconds > 0
+                          ? `Retry in ${formatRetryDuration(weather.cooldownSeconds)}`
+                          : "Retry"}
+                      </button>
+                    }
+                  />
+                );
+              })()}
 
               <section
                 className="rq-detail-section"

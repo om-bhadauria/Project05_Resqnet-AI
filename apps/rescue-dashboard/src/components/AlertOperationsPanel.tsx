@@ -228,38 +228,38 @@ export function AlertOperationsPanel({
 
   return (
     <div
-      className="alert-operations-panel rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-2xl backdrop-blur-sm"
+      className="ops-panel-card alert-ops-panel"
       data-testid="alert-operations-panel"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-500/10 text-red-400 border border-red-500/20">
-            <Icon name="activity" className="h-5 w-5" />
+      <div className="alert-ops-header">
+        <div className="alert-ops-title-block">
+          <div className="alert-ops-icon-box">
+            <Icon name="activity" size={16} />
           </div>
-          <div>
-            <h3 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
-              GeoAlert & Public Notification Center
-              <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-mono font-medium text-slate-300">
+          <div style={{ minWidth: 0 }}>
+            <div className="alert-ops-title-row">
+              <h3>GeoAlert &amp; Public Notification Center</h3>
+              <span className="alert-ops-count-pill">
                 {alerts.length} Total
               </span>
-            </h3>
-            <p className="text-xs text-slate-400">
+            </div>
+            <p className="alert-ops-subtitle">
               Targeted SMS and Push dissemination for corroborated disaster
               zones.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="alert-ops-actions">
           {isOperatorOrCoordinator && (
             <button
               type="button"
               onClick={() => setShowDraftForm(!showDraftForm)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-all"
+              className="ops-btn primary"
               data-testid="btn-toggle-draft-form"
             >
-              <Icon name="plus" className="h-3.5 w-3.5" />
+              <Icon name="plus" size={14} />
               {showDraftForm ? "Cancel Draft" : "Draft New Alert"}
             </button>
           )}
@@ -268,57 +268,60 @@ export function AlertOperationsPanel({
             type="button"
             onClick={fetchAlerts}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition-all"
+            className="ops-btn secondary"
             title="Refresh alerts list"
           >
-            <Icon
-              name="refresh"
-              className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
-            />
+            <Icon name="refresh" size={14} />
             Refresh
           </button>
         </div>
       </div>
 
       {/* Safety Safeguard Banner */}
-      <div className="mt-3.5 flex items-start gap-2.5 rounded-lg border border-cyan-950/60 bg-cyan-950/30 p-2.5 text-xs text-cyan-300">
-        <Icon name="shield" className="h-4 w-4 shrink-0 mt-0.5 text-cyan-400" />
-        <div>
-          <span className="font-semibold">Safety & Simulation Protocol: </span>
-          Unverified reports can never trigger alerts. Alerts marked as
-          simulation are locked server-side to prevent real SMS/Push dispatch.
+      <div className="alert-ops-banner alert-ops-banner--info">
+        <div className="alert-ops-banner-main">
+          <Icon name="shield" size={15} />
+          <div>
+            <strong>Safety &amp; Simulation Protocol: </strong>
+            Unverified reports can never trigger alerts. Alerts marked as
+            simulation are locked server-side to prevent real SMS/Push dispatch.
+          </div>
         </div>
       </div>
 
       {/* ₹0 Zero-Cost Notification Mode & Honesty Protocol Banner */}
-      <div className="mt-2 flex items-start gap-2.5 rounded-lg border border-amber-950/60 bg-amber-950/20 p-2.5 text-xs text-amber-300">
-        <Icon name="activity" className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
-        <div>
-          <span className="font-semibold">₹0 Zero-Cost Notification Mode: </span>
-          No paid SMS or push gateway active. Local Android notifications and user-initiated SMS intents enabled. Deliveries are never reported as "Delivered" without external provider confirmation.
+      <div className="alert-ops-banner alert-ops-banner--warn">
+        <div className="alert-ops-banner-main">
+          <Icon name="activity" size={15} />
+          <div>
+            <strong>₹0 Zero-Cost Notification Mode: </strong>
+            No paid SMS or push gateway active. Local Android notifications and user-initiated SMS intents enabled. Deliveries are never reported as &quot;Delivered&quot; without external provider confirmation.
+          </div>
         </div>
       </div>
 
       {/* Feedback & Error */}
       {actionFeedback && (
-        <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-2.5 text-xs text-emerald-300 flex items-center justify-between">
+        <div className="alert-ops-banner alert-ops-banner--good">
           <span>{actionFeedback}</span>
           <button
             type="button"
             onClick={() => setActionFeedback(null)}
-            className="text-emerald-400 hover:text-emerald-200"
+            className="alert-ops-dismiss"
+            aria-label="Dismiss notification feedback"
           >
             ✕
           </button>
         </div>
       )}
       {error && (
-        <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-950/40 p-2.5 text-xs text-rose-300 flex items-center justify-between">
+        <div className="alert-ops-banner alert-ops-banner--error">
           <span>{error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-rose-400 hover:text-rose-200"
+            className="alert-ops-dismiss"
+            aria-label="Dismiss error"
           >
             ✕
           </button>
@@ -329,20 +332,20 @@ export function AlertOperationsPanel({
       {showDraftForm && (
         <form
           onSubmit={handleCreateDraft}
-          className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-4 space-y-3"
+          className="alert-ops-form"
           data-testid="alert-draft-form"
         >
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h4 className="text-sm font-bold text-white flex items-center gap-2">
-              <Icon name="activity" className="h-4 w-4 text-emerald-400" />
+          <div className="alert-ops-form-head">
+            <h4>
+              <Icon name="activity" size={15} />
               Draft Public Disaster Alert
             </h4>
             {selectedIncident && (
               <span
-                className={`rounded px-2 py-0.5 text-[11px] font-mono font-medium ${
+                className={`alert-ops-badge ${
                   isSelectedIncidentEligible
-                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                    : "bg-rose-500/10 text-rose-400 border border-rose-500/30"
+                    ? "alert-ops-badge--good"
+                    : "alert-ops-badge--bad"
                 }`}
               >
                 Supporting Incident: {selectedIncident.id.slice(0, 8)} (
@@ -352,15 +355,15 @@ export function AlertOperationsPanel({
           </div>
 
           {!isSelectedIncidentEligible && selectedIncident && (
-            <p className="text-xs text-rose-400">
+            <p className="alert-ops-subtitle" style={{ color: "var(--rq-bad)" }}>
               Warning: Selected incident is not verified or corroborated. Server
               will reject drafting alerts for uncorroborated reports.
             </p>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="alert-ops-grid-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="alert-ops-field-label">
                 Alert Title
               </label>
               <input
@@ -370,18 +373,18 @@ export function AlertOperationsPanel({
                 required
                 minLength={5}
                 placeholder="e.g. Severe Flash Flood Evacuation Advisory"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                className="alert-ops-input"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="alert-ops-field-label">
                 Severity Level
               </label>
               <select
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as AlertSeverity)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                className="alert-ops-input"
               >
                 <option value="info">Info (Informational Advisory)</option>
                 <option value="warning">Warning (Elevated Risk)</option>
@@ -394,7 +397,7 @@ export function AlertOperationsPanel({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="alert-ops-field-label">
               Public Advisory Message
             </label>
             <textarea
@@ -404,13 +407,13 @@ export function AlertOperationsPanel({
               minLength={10}
               rows={2}
               placeholder="Actionable, clear guidance for the public in the affected area..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="alert-ops-input"
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="alert-ops-grid-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="alert-ops-field-label">
                 Target Zone / Ward
               </label>
               <input
@@ -418,12 +421,12 @@ export function AlertOperationsPanel({
                 value={targetZone}
                 onChange={(e) => setTargetZone(e.target.value)}
                 placeholder="e.g. Riverside Ward 4"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                className="alert-ops-input"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="alert-ops-field-label">
                 Coverage Radius (km)
               </label>
               <input
@@ -433,16 +436,16 @@ export function AlertOperationsPanel({
                 max="100"
                 value={radiusKm}
                 onChange={(e) => setRadiusKm(parseFloat(e.target.value) || 5.0)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                className="alert-ops-input"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="alert-ops-field-label">
                 Delivery Channels
               </label>
-              <div className="flex items-center gap-3 pt-1 text-xs text-slate-300">
-                <label className="flex items-center gap-1.5 cursor-pointer">
+              <div className="alert-ops-channels">
+                <label>
                   <input
                     type="checkbox"
                     checked={channels.includes("sms")}
@@ -451,11 +454,10 @@ export function AlertOperationsPanel({
                       else
                         setChannels(channels.filter((c) => c !== "sms"));
                     }}
-                    className="rounded border-slate-700 text-cyan-600 focus:ring-0"
                   />
                   SMS
                 </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
+                <label>
                   <input
                     type="checkbox"
                     checked={channels.includes("push")}
@@ -464,7 +466,6 @@ export function AlertOperationsPanel({
                       else
                         setChannels(channels.filter((c) => c !== "push"));
                     }}
-                    className="rounded border-slate-700 text-cyan-600 focus:ring-0"
                   />
                   Push
                 </label>
@@ -473,7 +474,7 @@ export function AlertOperationsPanel({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="alert-ops-field-label">
               Audit Reason (Mandatory justification)
             </label>
             <input
@@ -483,22 +484,22 @@ export function AlertOperationsPanel({
               required
               minLength={3}
               placeholder="Operational justification recorded in immutable audit log..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="alert-ops-input"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="alert-ops-actions" style={{ justifyContent: "flex-end" }}>
             <button
               type="button"
               onClick={() => setShowDraftForm(false)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800"
+              className="ops-btn secondary"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="ops-btn primary"
               data-testid="btn-submit-alert-draft"
             >
               {isSubmitting ? "Creating Draft..." : "Create Alert Draft"}
@@ -508,9 +509,9 @@ export function AlertOperationsPanel({
       )}
 
       {/* Alert Queue */}
-      <div className="mt-4 space-y-2.5">
+      <div className="alert-ops-queue">
         {alerts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+          <div className="alert-ops-empty">
             No active or draft emergency alerts found for this response
             jurisdiction.
           </div>
@@ -524,59 +525,59 @@ export function AlertOperationsPanel({
             const isSent =
               alert.status === "sent" || alert.status === "partially_delivered";
 
-            const borderClass = isCritical
-              ? "border-rose-500/40 bg-rose-950/20"
+            const cardClass = isCritical
+              ? "alert-ops-card--critical"
               : alert.severity === "warning"
-                ? "border-amber-500/30 bg-amber-950/20"
-                : "border-cyan-500/30 bg-cyan-950/20";
+                ? "alert-ops-card--warning"
+                : "alert-ops-card--info";
 
             return (
               <div
                 key={alert.id}
-                className={`rounded-xl border p-4 transition-all ${borderClass}`}
+                className={`alert-ops-card ${cardClass}`}
                 data-testid={`alert-card-${alert.id}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="alert-ops-card-top">
+                  <div className="alert-ops-badges">
                     <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ${
+                      className={`alert-ops-badge ${
                         isCritical
-                          ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                          ? "alert-ops-badge--bad"
                           : alert.severity === "warning"
-                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                            : "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                            ? "alert-ops-badge--warn"
+                            : "alert-ops-badge--info"
                       }`}
                     >
                       {alert.severity}
                     </span>
 
                     <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-mono font-medium ${
+                      className={`alert-ops-badge ${
                         isSent
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          ? "alert-ops-badge--good"
                           : isApproved
-                            ? "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                            : "bg-slate-700/60 text-slate-300 border border-slate-600"
+                            ? "alert-ops-badge--info"
+                            : ""
                       }`}
                     >
                       {alert.status.toUpperCase()}
                     </span>
 
                     {alert.is_simulation && (
-                      <span className="rounded bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400 border border-amber-500/30">
+                      <span className="alert-ops-badge alert-ops-badge--warn">
                         SIMULATION TEST
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="alert-ops-actions">
                     {/* Actions */}
                     {isDraft && isCoordinator && (
                       <button
                         type="button"
                         onClick={() => handleApprove(alert.id)}
                         disabled={isSubmitting}
-                        className="rounded bg-blue-600/80 hover:bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition-all"
+                        className="alert-ops-btn alert-ops-btn--info"
                         data-testid={`btn-approve-alert-${alert.id}`}
                       >
                         Approve Alert
@@ -588,7 +589,7 @@ export function AlertOperationsPanel({
                         type="button"
                         onClick={() => handleDispatch(alert.id)}
                         disabled={isSubmitting}
-                        className="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-bold text-white shadow-sm transition-all"
+                        className="alert-ops-btn alert-ops-btn--good"
                         data-testid={`btn-dispatch-alert-${alert.id}`}
                       >
                         Dispatch Alert
@@ -599,7 +600,7 @@ export function AlertOperationsPanel({
                       <button
                         type="button"
                         onClick={() => handleToggleDeliveries(alert.id)}
-                        className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700"
+                        className="alert-ops-btn"
                         data-testid={`btn-deliveries-alert-${alert.id}`}
                       >
                         {loadingDeliveriesId === alert.id
@@ -617,7 +618,7 @@ export function AlertOperationsPanel({
                           type="button"
                           onClick={() => handleRetryDeliveries(alert.id)}
                           disabled={isSubmitting}
-                          className="rounded bg-amber-600/80 hover:bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition-all"
+                          className="alert-ops-btn alert-ops-btn--warn"
                           data-testid={`btn-retry-deliveries-${alert.id}`}
                         >
                           Retry Failed
@@ -626,17 +627,17 @@ export function AlertOperationsPanel({
                   </div>
                 </div>
 
-                <div className="mt-2.5">
-                  <h4 className="text-sm font-bold text-white">{alert.title}</h4>
-                  <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                <div>
+                  <h4 className="alert-ops-card-title">{alert.title}</h4>
+                  <p className="alert-ops-card-message">
                     {alert.message}
                   </p>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-400 border-t border-slate-800/80 pt-2.5">
+                <div className="alert-ops-meta">
                   {alert.target_zone && (
-                    <span className="flex items-center gap-1">
-                      <Icon name="map-pin" className="h-3 w-3 text-cyan-400" />
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <Icon name="map-pin" size={12} />
                       Zone: {alert.target_zone}
                     </span>
                   )}
@@ -644,7 +645,7 @@ export function AlertOperationsPanel({
                     <span>Radius: {alert.radius_km.toFixed(1)} km</span>
                   )}
                   <span>Channels: {alert.channels.join(", ").toUpperCase()}</span>
-                  <span className="ml-auto text-slate-500">
+                  <span className="alert-ops-meta-id">
                     ID: {alert.id.slice(0, 8)}
                   </span>
                 </div>
@@ -652,45 +653,45 @@ export function AlertOperationsPanel({
                 {/* Deliveries Breakdown */}
                 {activeAlertDeliveries?.alertId === alert.id && (
                   <div
-                    className="mt-3 rounded-lg border border-slate-800 bg-slate-950/80 p-3 space-y-2 text-xs"
+                    className="alert-ops-deliveries"
                     data-testid={`deliveries-panel-${alert.id}`}
                   >
-                    <div className="flex flex-wrap items-center justify-between font-semibold text-slate-200">
-                      <div className="flex items-center gap-2">
-                        <span>Delivery Intelligence</span>
-                        <span className="text-[10px] font-normal text-slate-400">
+                    <div className="alert-ops-card-top">
+                      <div className="alert-ops-badges">
+                        <strong>Delivery Intelligence</strong>
+                        <span className="alert-ops-subtitle" style={{ margin: 0 }}>
                           (Honest Delivery Protocol)
                         </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 text-[11px]">
-                        <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
+                      <div className="alert-ops-badges">
+                        <span className="alert-ops-badge">
                           Targeted:{" "}
                           {activeAlertDeliveries.data.stats.total_recipients}
                         </span>
                         {(activeAlertDeliveries.data.stats.simulated_count ?? 0) > 0 && (
-                          <span className="rounded bg-purple-950/80 text-purple-300 border border-purple-500/30 px-2 py-0.5">
+                          <span className="alert-ops-badge alert-ops-badge--info">
                             Simulated:{" "}
                             {activeAlertDeliveries.data.stats.simulated_count}
                           </span>
                         )}
                         {(activeAlertDeliveries.data.stats.messaging_app_opened_count ?? 0) > 0 && (
-                          <span className="rounded bg-blue-950/80 text-blue-300 border border-blue-500/30 px-2 py-0.5">
+                          <span className="alert-ops-badge alert-ops-badge--info">
                             App Opened:{" "}
                             {activeAlertDeliveries.data.stats.messaging_app_opened_count}
                           </span>
                         )}
-                        <span className="rounded bg-emerald-950/80 text-emerald-400 border border-emerald-500/20 px-2 py-0.5">
+                        <span className="alert-ops-badge alert-ops-badge--good">
                           Delivered:{" "}
                           {activeAlertDeliveries.data.stats.delivered_count}
                         </span>
-                        <span className="rounded bg-amber-950/80 text-amber-400 border border-amber-500/20 px-2 py-0.5">
+                        <span className="alert-ops-badge alert-ops-badge--warn">
                           Sim Skipped:{" "}
                           {
                             activeAlertDeliveries.data.stats
                               .skipped_simulation_count
                           }
                         </span>
-                        <span className="rounded bg-rose-950/80 text-rose-400 border border-rose-500/20 px-2 py-0.5">
+                        <span className="alert-ops-badge alert-ops-badge--bad">
                           Failed:{" "}
                           {activeAlertDeliveries.data.stats.failed_count}
                         </span>
@@ -698,73 +699,69 @@ export function AlertOperationsPanel({
                     </div>
 
                     {activeAlertDeliveries.data.attempts.length > 0 ? (
-                      <div className="max-h-48 overflow-y-auto space-y-1 font-mono text-[11px] pt-1">
+                      <div className="alert-ops-attempts">
                         {activeAlertDeliveries.data.attempts.map((att) => {
-                          const statusBadges: Record<string, { label: string; style: string }> = {
+                          const statusBadges: Record<string, { label: string; tone: string }> = {
                             simulated: {
                               label: "SIMULATED (₹0 MODE)",
-                              style: "bg-purple-950/80 text-purple-300 border border-purple-500/30",
+                              tone: "alert-ops-badge--info",
                             },
                             prepared: {
                               label: "PREPARED",
-                              style: "bg-slate-800 text-slate-300 border border-slate-700",
+                              tone: "",
                             },
                             awaiting_user_action: {
                               label: "AWAITING USER ACTION",
-                              style: "bg-amber-950/80 text-amber-300 border border-amber-500/30",
+                              tone: "alert-ops-badge--warn",
                             },
                             messaging_app_opened: {
                               label: "SMS APP OPENED (USER ACTION PENDING)",
-                              style: "bg-blue-950/80 text-blue-300 border border-blue-500/30",
+                              tone: "alert-ops-badge--info",
                             },
                             confirmed: {
                               label: "CONFIRMED",
-                              style: "bg-emerald-950/80 text-emerald-300 border border-emerald-500/30",
+                              tone: "alert-ops-badge--good",
                             },
                             delivered: {
                               label: "DELIVERED (GATEWAY CONFIRMED)",
-                              style: "bg-emerald-950/80 text-emerald-400 border border-emerald-500/20",
+                              tone: "alert-ops-badge--good",
                             },
                             skipped_simulation: {
                               label: "SKIPPED SIMULATION",
-                              style: "bg-amber-950/80 text-amber-400 border border-amber-500/20",
+                              tone: "alert-ops-badge--warn",
                             },
                             cancelled: {
                               label: "CANCELLED BY USER",
-                              style: "bg-slate-800 text-slate-400 border border-slate-700",
+                              tone: "",
                             },
                             opted_out: {
                               label: "OPTED OUT",
-                              style: "bg-slate-800 text-slate-400 border border-slate-700",
+                              tone: "",
                             },
                             failed: {
                               label: `FAILED: ${att.error_code || "UNKNOWN"}`,
-                              style: "bg-rose-950/80 text-rose-400 border border-rose-500/30",
+                              tone: "alert-ops-badge--bad",
                             },
                           };
 
                           const badge = statusBadges[att.status] || {
                             label: att.status.toUpperCase(),
-                            style: "bg-slate-800 text-slate-400 border border-slate-700",
+                            tone: "",
                           };
 
                           return (
                             <div
                               key={att.id}
-                              className="flex flex-wrap items-center justify-between gap-1 rounded bg-slate-900/60 px-2 py-1 text-slate-400"
+                              className="alert-ops-attempt-row"
                             >
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-slate-300">
-                                  {att.channel.toUpperCase()}
-                                </span>
+                              <div className="alert-ops-badges">
+                                <strong>{att.channel.toUpperCase()}</strong>
                                 <span>·</span>
                                 <span>{att.recipient_contact}</span>
-                                <span className="text-[10px] text-slate-500">
-                                  [{att.provider}]
-                                </span>
+                                <span>[{att.provider}]</span>
                               </div>
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.style}`}
+                                className={`alert-ops-badge ${badge.tone}`}
                                 title={att.error_detail || undefined}
                               >
                                 {badge.label}
@@ -774,7 +771,7 @@ export function AlertOperationsPanel({
                         })}
                       </div>
                     ) : (
-                      <p className="text-slate-500 text-[11px]">
+                      <p className="alert-ops-subtitle">
                         No individual delivery logs recorded.
                       </p>
                     )}

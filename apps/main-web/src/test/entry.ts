@@ -42,6 +42,7 @@ export * as safeRouting from "../lib/safeRouting";
 export * as hospitals from "../lib/hospitals";
 export * as shelters from "../lib/shelters";
 export * as resources from "../lib/resources";
+export * as pageStates from "../lib/pageStates";
 export * as globeContract from "../globe-module/contract";
 export * as globeMapping from "../globe-module/mapping";
 export * as globeWebgl from "../globe-module/webgl";

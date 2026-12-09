@@ -66,12 +66,17 @@ export type PagePath =
   | "/satellite"
   | "/operator";
 
+export type NavItemStatus = "active" | "external" | "partial" | "planned";
+
 export interface NavItem {
   id: string;
   label: string;
   path: string;
   icon: IconName;
   enabled: boolean;
+  status: NavItemStatus;
+  statusLabel: string | null;
+  externalUrl?: string;
   /** Short description used in tooltips and the unavailable notice. */
   description: string;
 }
@@ -81,6 +86,37 @@ export interface NavGroup {
   label: string;
   items: NavItem[];
 }
+
+export const DEFAULT_LOCAL_RESCUE_CONSOLE_URL = "http://127.0.0.1:5173";
+export const DEFAULT_PRODUCTION_RESCUE_CONSOLE_URL =
+  "https://resqnet-rescue-dashboard.vercel.app";
+
+export function resolveRescueDashboardUrl(
+  envOverride?: string | null,
+  isProd?: boolean,
+): string {
+  const envUrl =
+    typeof envOverride === "string"
+      ? envOverride.trim()
+      : (
+          (import.meta as { env?: Record<string, string | undefined> }).env
+            ?.VITE_RESCUE_DASHBOARD_URL ?? ""
+        ).trim();
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl.replace(/\/+$/, "");
+  }
+  const prod =
+    typeof isProd === "boolean"
+      ? isProd
+      : Boolean(
+          (import.meta as { env?: { PROD?: boolean } }).env?.PROD,
+        );
+  return prod
+    ? DEFAULT_PRODUCTION_RESCUE_CONSOLE_URL
+    : DEFAULT_LOCAL_RESCUE_CONSOLE_URL;
+}
+
+export const RESCUE_DASHBOARD_URL = resolveRescueDashboardUrl();
 
 export const ENABLED_PATHS: ReadonlySet<string> = new Set<PagePath>([
   "/overview",
@@ -106,19 +142,43 @@ export const ENABLED_PATHS: ReadonlySet<string> = new Set<PagePath>([
 export const MODULE_UNAVAILABLE_MESSAGE =
   "This module is planned but not yet available.";
 
+export const AUDIT_TRAIL_PARTIAL_DESCRIPTION =
+  "Backend audit APIs available; unified audit dashboard pending.";
+
 function item(
   id: string,
   label: string,
   path: string,
   icon: IconName,
   description: string,
+  options: {
+    status?: NavItemStatus;
+    statusLabel?: string | null;
+    externalUrl?: string;
+  } = {},
 ): NavItem {
+  const enabled = ENABLED_PATHS.has(path);
+  const status: NavItemStatus =
+    options.status ?? (enabled ? "active" : options.externalUrl ? "external" : "planned");
+  const statusLabel =
+    options.statusLabel !== undefined
+      ? options.statusLabel
+      : status === "external"
+        ? "Console"
+        : status === "partial"
+          ? "Partial"
+          : status === "planned"
+            ? "Planned"
+            : null;
   return {
     id,
     label,
     path,
     icon,
-    enabled: ENABLED_PATHS.has(path),
+    enabled,
+    status,
+    statusLabel,
+    ...(options.externalUrl ? { externalUrl: options.externalUrl } : {}),
     description,
   };
 }
@@ -222,7 +282,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         "Rescue Teams",
         "",
         "teams",
-        "Rescue team coordination is not implemented in this phase.",
+        "Organization rescue team roster, availability, matching, and task dispatch operate in the Rescue Operations Console.",
+        {
+          status: "external",
+          statusLabel: "Rescue App",
+          externalUrl: RESCUE_DASHBOARD_URL,
+        },
       ),
       item(
         "routes",
@@ -284,7 +349,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         "Audit Trail",
         "",
         "audit",
-        "The audit trail is not implemented in this phase.",
+        AUDIT_TRAIL_PARTIAL_DESCRIPTION,
+        {
+          status: "partial",
+          statusLabel: "Partial",
+        },
       ),
     ],
   },
@@ -303,16 +372,27 @@ export function navItemForPath(path: string): NavItem | null {
 
 export type NavSelection =
   | { kind: "navigate"; path: string }
-  | { kind: "unavailable"; label: string; message: string };
+  | { kind: "external"; label: string; url: string; message: string }
+  | { kind: "unavailable"; label: string; status: NavItemStatus; message: string };
 
 export function handleNavSelection(item: NavItem): NavSelection {
   if (item.enabled && item.path) {
     return { kind: "navigate", path: item.path };
   }
+  if (item.externalUrl) {
+    return {
+      kind: "external",
+      label: item.label,
+      url: item.externalUrl,
+      message: item.description,
+    };
+  }
   return {
     kind: "unavailable",
     label: item.label,
-    message: MODULE_UNAVAILABLE_MESSAGE,
+    status: item.status,
+    message:
+      item.status === "partial" ? item.description : MODULE_UNAVAILABLE_MESSAGE,
   };
 }
 

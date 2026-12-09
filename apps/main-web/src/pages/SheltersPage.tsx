@@ -35,6 +35,7 @@ import {
   type ShelterVerificationStatus,
 } from "../lib/shelters";
 import StatePanel from "../components/StatePanel";
+import { resolveDirectoryState } from "../lib/pageStates";
 
 const EMPTY_NEARBY = new Map<string, number>();
 
@@ -463,11 +464,7 @@ export default function SheltersPage({
           <h2 style={{ marginTop: 0 }}>Register Shelter or Designated Safe Zone</h2>
           <form
             onSubmit={handleRegisterSubmit}
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 10,
-            }}
+            className="rq-form-grid-auto"
           >
             <label>
               <span>Location Category *</span>
@@ -683,13 +680,7 @@ export default function SheltersPage({
 
       {/* Filter & Proximity Bar */}
       <section className="rq-card" style={{ marginBottom: 16 }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-            gap: 10,
-          }}
-        >
+        <div className="rq-filter-grid">
           <input
             className="rq-input"
             placeholder="Search name, city, address…"
@@ -781,15 +772,7 @@ export default function SheltersPage({
           </select>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            marginTop: 10,
-            alignItems: "center",
-          }}
-        >
+        <div className="rq-proximity-row" style={{ gap: 10 }}>
           <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <input
               type="checkbox"
@@ -805,22 +788,19 @@ export default function SheltersPage({
           </label>
           <span className="rq-muted">Proximity (straight-line km):</span>
           <input
-            className="rq-input"
-            style={{ width: 120 }}
+            className="rq-input rq-proximity-input"
             placeholder="Ref Lat"
             value={proxLat}
             onChange={(e) => setProxLat(e.target.value)}
           />
           <input
-            className="rq-input"
-            style={{ width: 120 }}
+            className="rq-input rq-proximity-input"
             placeholder="Ref Lon"
             value={proxLon}
             onChange={(e) => setProxLon(e.target.value)}
           />
           <input
-            className="rq-input"
-            style={{ width: 120 }}
+            className="rq-input rq-proximity-input"
             placeholder="Radius km"
             value={proxRadiusKm}
             onChange={(e) => setProxRadiusKm(e.target.value)}
@@ -863,24 +843,12 @@ export default function SheltersPage({
       </section>
 
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(320px, 1fr) minmax(360px, 460px)",
-          gap: 16,
-          alignItems: "start",
-        }}
+        className="rq-split-grid"
+        style={{ "--rq-split-aside": "460px" } as React.CSSProperties}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
           <section className="rq-card" style={{ padding: 0, overflow: "hidden" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 14px",
-                borderBottom: "1px solid var(--rq-line)",
-              }}
-            >
+            <div className="rq-map-panel-head">
               <strong>Shelter &amp; Safe-Zone Map ({mapOverlays.length})</strong>
               <select
                 className="rq-input"
@@ -942,14 +910,71 @@ export default function SheltersPage({
             <h2 style={{ marginTop: 0 }}>
               Location Directory ({visible.length})
             </h2>
-            {visible.length === 0 ? (
-              <StatePanel
-                kind="empty"
-                compact
-                title="No matching shelters or safe zones"
-                message="Adjust filters or sign in with an organization role to review pending locations."
-              />
-            ) : (
+            {(() => {
+              const verifiedCount = sheltersApi.shelters.filter(
+                (s) => s.verification_status === "verified",
+              ).length;
+              const descriptor = resolveDirectoryState({
+                entityPlural: "shelters and safe zones",
+                isLoading: sheltersApi.isLoading,
+                totalCount: sheltersApi.shelters.length,
+                visibleCount: visible.length,
+                verifiedCount,
+                error: sheltersApi.errorInfo,
+                showcase: sheltersApi.isShowcase,
+                offline: sheltersApi.isOffline,
+                hasLoaded: sheltersApi.hasLoaded,
+                offlineDetail: sheltersApi.offlineDetail,
+                emptyRecordsMessage: sheltersApi.signedIn
+                  ? "No shelters or designated safe zones are recorded for this organization yet."
+                  : "No verified public shelters or safe zones are currently published. Low Flood Intelligence risk never promotes an unverified site.",
+                noVerifiedMessage:
+                  "Submissions exist without verified status or physical-safety confirmation, and none match active filters.",
+                emptyFilteredMessage:
+                  "No shelters or safe zones match the active search or filters.",
+              });
+              if (descriptor) {
+                return (
+                  <StatePanel
+                    kind={descriptor.panelKind}
+                    compact
+                    title={descriptor.title}
+                    message={descriptor.message}
+                    detail={descriptor.detail}
+                    action={
+                      descriptor.kind === "auth" ? (
+                        <button
+                          type="button"
+                          className="rq-button"
+                          onClick={() => onNavigate("/operator?returnTo=%2Fshelters")}
+                        >
+                          Open Operator Access
+                        </button>
+                      ) : descriptor.kind === "empty_filtered" ||
+                        descriptor.kind === "no_verified" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => setFilters(EMPTY_SHELTER_FILTERS)}
+                        >
+                          Clear Filters
+                        </button>
+                      ) : descriptor.kind !== "loading" ? (
+                        <button
+                          type="button"
+                          className="rq-button rq-button--ghost"
+                          onClick={() => void sheltersApi.refresh()}
+                        >
+                          Retry
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                );
+              }
+              return null;
+            })()}
+            {visible.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {visible.map((item) => {
                   const active = selected?.id === item.id;
@@ -1119,9 +1144,8 @@ export default function SheltersPage({
               >
                 <strong>Essential Services &amp; Accessibility</strong>
                 <div
+                  className="rq-form-grid-2"
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
                     gap: "4px 10px",
                     marginTop: 8,
                     fontSize: "0.8rem",
@@ -1341,13 +1365,7 @@ export default function SheltersPage({
                     >
                       Leave unknown values blank (sent as null, never 0).
                     </p>
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 8,
-                      }}
-                    >
+                    <div className="rq-form-grid-2">
                       <input
                         className="rq-input"
                         placeholder="Total capacity"

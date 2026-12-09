@@ -29,7 +29,7 @@ export interface AppShellProps {
   onRefresh: () => void;
   onOpenNav: () => void;
   onCloseNav: () => void;
-  onModuleUnavailable: (label: string) => void;
+  onModuleUnavailable: (label: string, detail?: string) => void;
   onDismissNotice: () => void;
   /**
    * The immersive Overview owns the whole viewport: no sidebar, no global

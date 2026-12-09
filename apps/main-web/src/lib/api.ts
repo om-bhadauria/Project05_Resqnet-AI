@@ -462,3 +462,88 @@ export function errorMessage(error: unknown): string {
   }
   return "An unexpected error occurred.";
 }
+
+export type ClassifiedApiErrorKind =
+  | "auth"
+  | "permission"
+  | "organization"
+  | "rate_limited"
+  | "network"
+  | "error";
+
+export interface ClassifiedApiError {
+  kind: ClassifiedApiErrorKind;
+  title: string;
+  message: string;
+  retryAfterSeconds: number | null;
+}
+
+/**
+ * Distinguish authentication, authorization, organization scope, rate-limit,
+ * and network/transport failures cleanly for operator and public UI states.
+ */
+export function classifyApiError(error: unknown): ClassifiedApiError {
+  const message = errorMessage(error);
+  const lower = message.toLowerCase();
+  if (error instanceof ApiError) {
+    if (error.status === 401) {
+      return {
+        kind: "auth",
+        title: "Authentication required",
+        message,
+        retryAfterSeconds: null,
+      };
+    }
+    if (error.status === 403) {
+      return {
+        kind: "permission",
+        title: "Permission denied for current role",
+        message,
+        retryAfterSeconds: null,
+      };
+    }
+    if (error.status === 429) {
+      return {
+        kind: "rate_limited",
+        title: "Provider or API rate limit reached",
+        message,
+        retryAfterSeconds: error.retryAfterSeconds ?? 60,
+      };
+    }
+    if (
+      lower.includes("organization") &&
+      (lower.includes("missing") || lower.includes("required") || lower.includes("context"))
+    ) {
+      return {
+        kind: "organization",
+        title: "Missing organization context",
+        message,
+        retryAfterSeconds: null,
+      };
+    }
+    if (
+      error.code === "network" ||
+      error.code === "timeout" ||
+      error.code === "configuration"
+    ) {
+      return {
+        kind: "network",
+        title: "API or network connection unavailable",
+        message,
+        retryAfterSeconds: null,
+      };
+    }
+    return {
+      kind: "error",
+      title: "API request failed",
+      message,
+      retryAfterSeconds: error.retryAfterSeconds,
+    };
+  }
+  return {
+    kind: "error",
+    title: "Request failed",
+    message,
+    retryAfterSeconds: null,
+  };
+}

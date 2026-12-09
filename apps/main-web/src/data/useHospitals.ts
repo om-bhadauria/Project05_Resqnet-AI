@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAppData } from "./AppDataContext";
 import { useOperatorSession } from "./OperatorSessionContext";
-import { errorMessage, isAbortError } from "../lib/api";
+import { classifyApiError, errorMessage, isAbortError, type ClassifiedApiError } from "../lib/api";
 import type { Envelope, PaginatedEnvelope } from "../lib/types";
 import type {
   AmbulanceDiversionStatus,
@@ -29,9 +29,11 @@ export function useHospitals(proximity: ProximityQuery = {}) {
 
   const [facilities, setFacilities] = useState<MedicalFacility[]>([]);
   const [summary, setSummary] = useState<FacilitySummary | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<ClassifiedApiError | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const load = useCallback(
@@ -39,10 +41,13 @@ export function useHospitals(proximity: ProximityQuery = {}) {
       if (app.mode === "showcase") {
         setFacilities([]);
         setSummary(null);
+        setHasLoaded(false);
+        setErrorInfo(null);
         return;
       }
       setIsLoading(true);
       setError(null);
+      setErrorInfo(null);
       try {
         const query: Record<string, string | number | undefined> = {
           limit: 100,
@@ -63,9 +68,12 @@ export function useHospitals(proximity: ProximityQuery = {}) {
         ]);
         setFacilities(listRes.data);
         setSummary(summaryRes.data);
+        setHasLoaded(true);
       } catch (err) {
         if (!isAbortError(err)) {
+          setHasLoaded(false);
           setError(errorMessage(err));
+          setErrorInfo(classifyApiError(err));
         }
       } finally {
         setIsLoading(false);
@@ -288,11 +296,17 @@ export function useHospitals(proximity: ProximityQuery = {}) {
   return {
     facilities,
     summary,
+    hasLoaded,
+    isShowcase: app.mode === "showcase",
+    isOffline: app.connection === "offline",
+    offlineDetail: app.connectionDetail,
     isLoading,
     isMutating,
     error,
+    errorInfo,
     actionMessage,
     operatorRole: operator.user?.role ?? null,
+    organizationId: operator.user?.organization_id ?? null,
     signedIn: operator.signedIn,
     refresh: load,
     registerFacility,

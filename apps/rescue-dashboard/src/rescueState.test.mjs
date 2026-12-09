@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_LOCAL_API_BASE_URL,
@@ -1033,4 +1036,29 @@ test("Phase 7 rescue resource helpers keep missing stock Unknown and enforce rol
     filterResourceRequestsForTask(reqs, "task-1").map((r) => r.id),
     ["req-match", "req-other"],
   );
+});
+
+test("AlertOperationsPanel and OperationsView maintain semantic CSS, spacing, and verifier restricted KPI state", () => {
+  const srcRoot = path.dirname(fileURLToPath(import.meta.url));
+  const alertTsx = fs.readFileSync(
+    path.join(srcRoot, "components", "AlertOperationsPanel.tsx"),
+    "utf8",
+  );
+  const opsTsx = fs.readFileSync(
+    path.join(srcRoot, "components", "OperationsView.tsx"),
+    "utf8",
+  );
+  const stylesCss = fs.readFileSync(path.join(srcRoot, "styles.css"), "utf8");
+
+  assert.ok(alertTsx.includes("alert-ops-title-row"));
+  assert.ok(alertTsx.includes("alert-ops-count-pill"));
+  assert.ok(alertTsx.includes("ops-btn primary"));
+  assert.ok(alertTsx.includes("ops-btn secondary"));
+  assert.ok(!alertTsx.includes("bg-slate-900/90"));
+  assert.ok(stylesCss.includes(".alert-ops-panel"));
+  assert.ok(stylesCss.includes(".alert-ops-count-pill"));
+  assert.ok(stylesCss.includes(".alert-ops-btn:disabled"));
+
+  assert.ok(opsTsx.includes("Restricted (coordination role)"));
+  assert.ok(opsTsx.includes('isOperator ? `Rescue (${teams.length})` : "Rescue"'));
 });

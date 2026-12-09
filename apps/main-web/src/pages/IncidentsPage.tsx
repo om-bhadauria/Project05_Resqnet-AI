@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import { useAppData } from "../data/AppDataContext";
-import { errorMessage, isAbortError } from "../lib/api";
+import { classifyApiError, errorMessage, isAbortError, type ClassifiedApiError } from "../lib/api";
 import { OBSERVED_LABELS, RISK_LABELS } from "../lib/incidentConsole";
+import { RESCUE_DASHBOARD_URL } from "../lib/nav";
+import { resolveDirectoryState } from "../lib/pageStates";
 import {
   EMPTY_PUBLIC_FILTERS,
   PUBLIC_PROJECTION_NOTE,
@@ -40,7 +42,9 @@ export default function IncidentsPage() {
 
   const [publicRecords, setPublicRecords] = useState<PublicIncident[]>([]);
   const [publicState, setPublicState] = useState<LoadState>("loading");
+  const [publicHasLoaded, setPublicHasLoaded] = useState(false);
   const [publicError, setPublicError] = useState<string | null>(null);
+  const [publicErrorInfo, setPublicErrorInfo] = useState<ClassifiedApiError | null>(null);
   const [rescueSummary, setRescueSummary] = useState<PublicRescueSummary | null>(null);
   const [rescueSummaryError, setRescueSummaryError] = useState<string | null>(null);
   const [publicFilters, setPublicFilters] =
@@ -73,6 +77,7 @@ export default function IncidentsPage() {
     async (signal?: AbortSignal) => {
       setPublicState("loading");
       setPublicError(null);
+      setPublicErrorInfo(null);
       setRescueSummaryError(null);
       try {
         const [envelope, summaryResult] = await Promise.allSettled([
@@ -93,6 +98,7 @@ export default function IncidentsPage() {
         }
         const feedData = envelope.value.data;
         setPublicRecords(feedData);
+        setPublicHasLoaded(true);
         setPublicSelectedId((current) =>
           current && feedData.some((record) => record.id === current)
             ? current
@@ -103,7 +109,9 @@ export default function IncidentsPage() {
         if (isAbortError(caught)) {
           return;
         }
+        setPublicHasLoaded(false);
         setPublicError(errorMessage(caught));
+        setPublicErrorInfo(classifyApiError(caught));
         setPublicRecords([]);
         setPublicSelectedId(null);
         setPublicState("error");
@@ -230,8 +238,15 @@ export default function IncidentsPage() {
       {rescueSummary && (
         <p className="rq-page-footnote" role="note">
           <strong>Rescue Coordination Summary (Read-Only):</strong>{" "}
-          {rescueSummary.disclaimer} Dispatch and roster editing happen strictly inside
-          the authorized Rescue Operations Console.
+          {rescueSummary.disclaimer} Dispatch and roster editing happen strictly inside the{" "}
+          <a
+            href={RESCUE_DASHBOARD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Rescue Operations Console
+          </a>
+          .
         </p>
       )}
 
@@ -350,65 +365,61 @@ export default function IncidentsPage() {
         {PUBLIC_PROJECTION_NOTE}
       </p>
 
-      {publicState === "loading" && publicRecords.length === 0 ? (
-        <StatePanel
-          kind="loading"
-          title="Loading public incidents"
-          message="Reading the privacy-reduced public feed from the backend."
-        />
-      ) : null}
-      {publicState === "error" ? (
-        <StatePanel
-          kind="error"
-          title="Public incident feed unavailable"
-          message={
-            publicError ?? "The public incident feed could not be loaded."
-          }
-          action={
-            <button
-              type="button"
-              className="rq-button"
-              onClick={() => void loadPublicFeed()}
-            >
-              Retry
-            </button>
-          }
-        />
-      ) : null}
-      {publicState === "ready" && publicRecords.length === 0 ? (
-        <StatePanel
-          kind="empty"
-          title="No public incidents"
-          message="The public feed returned no records. An empty feed is not a safety signal."
-          action={
-            <button
-              type="button"
-              className="rq-button"
-              onClick={() => void loadPublicFeed()}
-            >
-              Reload feed
-            </button>
-          }
-        />
-      ) : null}
-      {publicState === "ready" &&
-      publicRecords.length > 0 &&
-      visiblePublicRecords.length === 0 ? (
-        <StatePanel
-          kind="empty"
-          title="No incidents match"
-          message="No public incident matches the active search and filters."
-          action={
-            <button
-              type="button"
-              className="rq-button"
-              onClick={clearPublicFilters}
-            >
-              Clear filters
-            </button>
-          }
-        />
-      ) : null}
+      {(() => {
+        const verifiedCount = publicRecords.filter(
+          (r) =>
+            r.verification_status === "verified" ||
+            r.verification_status === "corroborated",
+        ).length;
+        const descriptor = resolveDirectoryState({
+          entityPlural: "public incidents",
+          isLoading: publicState === "loading",
+          totalCount: publicRecords.length,
+          visibleCount: visiblePublicRecords.length,
+          verifiedCount,
+          error: publicState === "error" ? publicErrorInfo : null,
+          offline: data.connection === "offline",
+          hasLoaded: publicHasLoaded,
+          offlineDetail: data.connectionDetail,
+          emptyRecordsMessage:
+            "The API returned an empty public incident list. The service is working normally; an empty collection never proves an area is safe.",
+          noVerifiedMessage:
+            "Loaded incident reports are still unverified or awaiting review, and none match active filters.",
+          emptyFilteredMessage:
+            "No public incident matches the active search and filters.",
+        });
+        if (!descriptor) return null;
+        return (
+          <StatePanel
+            kind={descriptor.panelKind}
+            title={descriptor.title}
+            message={publicError ?? descriptor.message}
+            detail={descriptor.detail}
+            action={
+              descriptor.kind === "empty_filtered" ||
+              descriptor.kind === "no_verified" ? (
+                <button
+                  type="button"
+                  className="rq-button"
+                  onClick={clearPublicFilters}
+                >
+                  Clear filters
+                </button>
+              ) : descriptor.kind !== "loading" ? (
+                <button
+                  type="button"
+                  className="rq-button"
+                  onClick={() => void loadPublicFeed()}
+                >
+                  {descriptor.kind === "empty_records"
+                    ? "Reload feed"
+                    : "Retry"}
+                </button>
+              ) : undefined
+            }
+          />
+        );
+      })()}
 
       {visiblePublicRecords.length > 0 ? (
         <div className="rq-incident-console">

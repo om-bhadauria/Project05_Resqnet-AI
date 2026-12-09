@@ -339,12 +339,28 @@ export function OperationsView({
           <div className="ops-kpi-tile accent">
             <span className="kpi-label">ACTIVE TASKS</span>
             <strong className="kpi-val accent">{tasksLoaded ? stats.activeTasks : "—"}</strong>
-            <span className="kpi-sub">{tasksLoaded ? `${tasks.length} total tasks` : "Loading…"}</span>
+            <span className="kpi-sub">
+              {tasksLoaded
+                ? `${tasks.length} total tasks`
+                : !isOperator
+                  ? "Restricted (coordination role)"
+                  : operationsError
+                    ? "Unavailable"
+                    : "Loading…"}
+            </span>
           </div>
           <div className="ops-kpi-tile neutral">
             <span className="kpi-label">AVAILABLE TEAMS</span>
             <strong className="kpi-val neutral">{teamsLoaded ? stats.availableTeams : "—"}</strong>
-            <span className="kpi-sub">{teamsLoaded ? `${teams.length} total units` : "Loading…"}</span>
+            <span className="kpi-sub">
+              {teamsLoaded
+                ? `${teams.length} total units`
+                : !isOperator
+                  ? "Restricted (coordination role)"
+                  : operationsError
+                    ? "Unavailable"
+                    : "Loading…"}
+            </span>
           </div>
         </div>
       </header>
@@ -379,7 +395,7 @@ export function OperationsView({
           onClick={() => setActiveTab("coordination")}
         >
           <Icon name="team" size={14} />
-          <span>Rescue ({teams.length})</span>
+          <span>{isOperator ? `Rescue (${teams.length})` : "Rescue"}</span>
         </button>
         <button
           type="button"
@@ -1053,6 +1069,7 @@ export function OperationsView({
             operationFeedbackTone={operationFeedbackTone}
             isOperator={isOperator}
             userRole={sessionUser.role}
+            organizationId={sessionUser.organization_id}
             onAssignTeam={onAssignTeam}
             onCreateTask={onCreateTask}
             onUpdateTaskStatus={onUpdateTaskStatus}

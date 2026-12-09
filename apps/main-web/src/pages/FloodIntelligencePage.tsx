@@ -18,6 +18,7 @@ import {
   canPersistFloodAssessment,
   computeFloodRiskDistribution,
   eligibleFloodSupportingIncidents,
+  extractFloodWeatherUnavailable,
   floodConfidenceText,
   floodRiskLabel,
   floodRiskScoreText,
@@ -28,6 +29,7 @@ import {
   type FloodRiskLevel,
 } from "../lib/floodIntelligence";
 import { displayLabel, formatCoordinate, formatTimestamp } from "../lib/format";
+import { formatRetryDuration } from "../lib/weather";
 import { focusBounds } from "../lib/mapSearch";
 import { REGIONS, bboxParam, regionById, type GeoBounds } from "../lib/regions";
 import { buildMarkers } from "../lib/viewModel";
@@ -515,8 +517,14 @@ export default function FloodIntelligencePage() {
                 onChange={(e) => setLonInput(e.target.value)}
               />
             </label>
-            <button type="submit" className="rq-button" disabled={!enabled}>
-              Assess Area
+            <button
+              type="submit"
+              className="rq-button"
+              disabled={!enabled || flood.cooldownSeconds > 0}
+            >
+              {flood.cooldownSeconds > 0
+                ? `Retry in ${formatRetryDuration(flood.cooldownSeconds)}`
+                : "Assess Area"}
             </button>
           </form>
           {formError ? (
@@ -574,6 +582,26 @@ export default function FloodIntelligencePage() {
             />
           ) : (
             <div className="rq-flood-detail-stack">
+              {(() => {
+                const weatherNotice = extractFloodWeatherUnavailable(
+                  assessment,
+                  flood.cooldownSeconds,
+                );
+                if (!weatherNotice) return null;
+                return (
+                  <StatePanel
+                    kind={weatherNotice.isRateLimited ? "error" : "info"}
+                    compact
+                    title={weatherNotice.title}
+                    message={weatherNotice.message}
+                    detail={
+                      weatherNotice.retryDurationLabel
+                        ? `${weatherNotice.detail} Retry window: ${weatherNotice.retryDurationLabel}.`
+                        : weatherNotice.detail
+                    }
+                  />
+                );
+              })()}
               <dl className="rq-intel-metrics">
                 <div className="rq-intel-metric">
                   <dt>Heuristic score</dt>

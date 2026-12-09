@@ -184,7 +184,7 @@ export default function OverviewPage({
   onNavigate: (path: string) => void;
   selectedEventId?: string | null;
   onEventSelect?: (eventId: string | null) => void;
-  onModuleUnavailable?: (label: string) => void;
+  onModuleUnavailable?: (label: string, detail?: string) => void;
   operatorSignedIn?: boolean;
   operatorPath?: string;
   showcase?: boolean;
@@ -451,7 +451,10 @@ export default function OverviewPage({
   const zoom = viewport?.zoom ?? landingZoom;
   const markersRevealed = markersEnabled && zoom >= OVERVIEW_MARKER_MIN_ZOOM;
   const navigateItems = allNavItems().filter((item) => item.enabled);
-  const plannedItems = allNavItems().filter((item) => !item.enabled);
+  const externalItems = allNavItems().filter((item) => Boolean(item.externalUrl));
+  const plannedItems = allNavItems().filter(
+    (item) => !item.enabled && !item.externalUrl,
+  );
 
   const activeSourcesCount = useMemo(() => {
     const enabled = data.sources.filter((s) => s.enabled).length;
@@ -975,22 +978,52 @@ export default function OverviewPage({
                       </button>
                     </li>
                   ))}
-                </ul>
-                <p className="rq-ov-flyout-eyebrow">PLANNED MODULES</p>
-                <ul className="rq-ov-module-list is-planned">
-                  {plannedItems.map((item) => (
+                  {externalItems.map((item) => (
                     <li key={item.id}>
-                      <button
-                        type="button"
-                        title={`${item.label} — ${MODULE_UNAVAILABLE_MESSAGE}`}
-                        onClick={() => onModuleUnavailable(item.label)}
+                      <a
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`${item.label} — ${item.description}`}
                       >
                         <Icon name={item.icon} size={14} />
-                        {item.label}
-                      </button>
+                        {item.label} ({item.statusLabel ?? "Rescue App"})
+                      </a>
                     </li>
                   ))}
                 </ul>
+                {plannedItems.length > 0 ? (
+                  <>
+                    <p className="rq-ov-flyout-eyebrow">
+                      PARTIAL &amp; PENDING MODULES
+                    </p>
+                    <ul className="rq-ov-module-list is-planned">
+                      {plannedItems.map((item) => (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            title={`${item.label} — ${
+                              item.status === "partial"
+                                ? item.description
+                                : MODULE_UNAVAILABLE_MESSAGE
+                            }`}
+                            onClick={() =>
+                              onModuleUnavailable(
+                                item.label,
+                                item.status === "partial"
+                                  ? item.description
+                                  : undefined,
+                              )
+                            }
+                          >
+                            <Icon name={item.icon} size={14} />
+                            {item.label} ({item.statusLabel ?? "Planned"})
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </nav>

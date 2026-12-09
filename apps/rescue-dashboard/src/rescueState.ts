@@ -169,6 +169,62 @@ export function isCoordinationRole(role: string | null | undefined): boolean {
   return Boolean(role && COORDINATION_ROLES.includes(role));
 }
 
+export interface RescueCollectionNotice {
+  kind: "organization" | "permission" | "error" | "loading" | "empty_records" | "empty_filtered";
+  message: string;
+}
+
+export function resolveRescueCollectionNotice(options: {
+  entityPlural: "rescue teams" | "coordination tasks";
+  organizationId: string | null | undefined;
+  isOperator: boolean;
+  loaded: boolean;
+  totalCount: number;
+  visibleCount: number;
+  error: string | null;
+}): RescueCollectionNotice | null {
+  if (!options.organizationId || !options.organizationId.trim()) {
+    return {
+      kind: "organization",
+      message: `Missing organization context: this session cannot query organization-scoped ${options.entityPlural}.`,
+    };
+  }
+  if (!options.isOperator) {
+    return {
+      kind: "permission",
+      message: `Viewing ${options.entityPlural} requires rescue_operator, coordinator, or administrator permissions.`,
+    };
+  }
+  if (options.error && !options.loaded) {
+    return {
+      kind: "error",
+      message: options.error,
+    };
+  }
+  if (!options.loaded) {
+    return {
+      kind: "loading",
+      message: `Loading ${options.entityPlural} from backend…`,
+    };
+  }
+  if (options.totalCount === 0) {
+    return {
+      kind: "empty_records",
+      message:
+        options.entityPlural === "rescue teams"
+          ? "No rescue teams are registered in this organization yet. Other organizations' units stay isolated."
+          : "No coordination tasks are recorded in this organization yet.",
+    };
+  }
+  if (options.visibleCount === 0) {
+    return {
+      kind: "empty_filtered",
+      message: `No ${options.entityPlural} match the active search or filter criteria.`,
+    };
+  }
+  return null;
+}
+
 export const VERIFICATION_TRANSITIONS: Record<
   VerificationStatus,
   VerificationAction[]

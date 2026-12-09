@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAppData } from "./AppDataContext";
 import { useOperatorSession } from "./OperatorSessionContext";
-import { errorMessage, isAbortError } from "../lib/api";
+import { classifyApiError, errorMessage, isAbortError, type ClassifiedApiError } from "../lib/api";
 import type { Envelope } from "../lib/types";
 import {
   canViewOrgResources,
@@ -24,7 +24,8 @@ export function useResources() {
   const operator = useOperatorSession();
   const token = operator.getToken() ?? undefined;
   const role = operator.user?.role ?? null;
-  const authorized = Boolean(token && canViewOrgResources(role));
+  const organizationId = operator.user?.organization_id ?? null;
+  const authorized = Boolean(token && organizationId && canViewOrgResources(role));
 
   const [resources, setResources] = useState<ResourceCatalogRecord[]>([]);
   const [storages, setStorages] = useState<StorageLocationRecord[]>([]);
@@ -32,9 +33,11 @@ export function useResources() {
   const [requests, setRequests] = useState<ResourceRequestRecord[]>([]);
   const [movements, setMovements] = useState<StockMovementRecord[]>([]);
   const [monitoring, setMonitoring] = useState<ResourceMonitoringSummary | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<ClassifiedApiError | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const load = useCallback(
@@ -46,10 +49,13 @@ export function useResources() {
         setRequests([]);
         setMovements([]);
         setMonitoring(null);
+        setHasLoaded(false);
+        setErrorInfo(null);
         return;
       }
       setIsLoading(true);
       setError(null);
+      setErrorInfo(null);
       try {
         const [resList, storList, invList, reqList, movList, monRes] = await Promise.all([
           app.client.getList<ResourceCatalogRecord>("/resources", { query: { limit: 100 }, token, signal }),
@@ -65,9 +71,12 @@ export function useResources() {
         setRequests(reqList.data);
         setMovements(movList.data);
         setMonitoring(monRes.data);
+        setHasLoaded(true);
       } catch (err) {
         if (!isAbortError(err)) {
+          setHasLoaded(false);
           setError(errorMessage(err));
+          setErrorInfo(classifyApiError(err));
         }
       } finally {
         setIsLoading(false);
@@ -312,7 +321,13 @@ export function useResources() {
 
   return {
     authorized,
+    signedIn: operator.signedIn,
     role,
+    organizationId,
+    hasLoaded,
+    isShowcase: app.mode === "showcase",
+    isOffline: app.connection === "offline",
+    offlineDetail: app.connectionDetail,
     resources,
     storages,
     inventory,
@@ -322,6 +337,7 @@ export function useResources() {
     isLoading,
     isMutating,
     error,
+    errorInfo,
     actionMessage,
     refresh: load,
     registerResource,

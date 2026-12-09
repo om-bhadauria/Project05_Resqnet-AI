@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { loadTestModule } from "./test/harness.mjs";
 import { NOW, makeDataSource, makeEvent, makeProviderSource } from "./test/fixtures.mjs";
@@ -84,10 +87,16 @@ test("the shell renders every module while only implemented pages are navigable"
     assert.ok(html.includes(esc(item.label)), `missing module ${item.label}`);
   }
 
-  assert.equal(count(html, /data-disabled="true"/g), 2);
-  assert.equal(count(html, /class="rq-nav-state">Planned</g), 2);
-  assert.equal(count(html, /aria-disabled="true"/g), 2);
+  assert.equal(count(html, /data-disabled="true"/g), 1);
+  assert.equal(count(html, /class="rq-nav-state rq-nav-state--partial">Partial</g), 1);
+  assert.equal(count(html, /class="rq-nav-state rq-nav-state--external">Rescue App</g), 1);
+  assert.equal(count(html, />Planned</g), 0);
+  assert.equal(count(html, /aria-disabled="true"/g), 1);
   assert.equal(count(html, /aria-current="page"/g), 1);
+  assert.match(
+    html,
+    /<a[^>]*class="rq-nav-item rq-nav-item--external"[^>]*target="_blank"[^>]*>[\s\S]*Rescue Teams/,
+  );
   assert.match(
     html,
     /<a[^>]*href="#\/map"[^>]*aria-current="page"[^>]*>/,
@@ -98,17 +107,20 @@ test("the shell renders every module while only implemented pages are navigable"
   );
 });
 
-test("disabled modules are buttons, never links, and carry no route", () => {
+test("disabled partial modules are buttons without routes while external console links open safely", () => {
   const html = renderShell();
   const disabledButtons = [
     ...html.matchAll(/<button[^>]*data-disabled="true"[^>]*>/g),
   ];
-  assert.equal(disabledButtons.length, 2);
+  assert.equal(disabledButtons.length, 1);
   for (const [button] of disabledButtons) {
     assert.doesNotMatch(button, /href=/);
     assert.match(button, /type="button"/);
     assert.match(button, /aria-disabled="true"/);
-    assert.match(button, /title="[^"]*This module is planned but not yet available\./);
+    assert.match(
+      button,
+      /title="[^"]*Backend audit APIs available; unified audit dashboard pending\./,
+    );
   }
   assert.equal(count(html, /<a[^>]*data-disabled="true"/g), 0);
 });
@@ -639,4 +651,37 @@ test("showcase and offline panels explain the outage without sample data", () =>
     ),
     "",
   );
+});
+
+test("Phase 9.1 CSS primitives style rq-link-button, responsive grids, and overview height constraints", () => {
+  const srcRoot = path.dirname(fileURLToPath(import.meta.url));
+  const shellCss = fs.readFileSync(path.join(srcRoot, "styles", "shell.css"), "utf8");
+  const overviewCss = fs.readFileSync(path.join(srcRoot, "styles", "overview.css"), "utf8");
+
+  assert.match(shellCss, /\.rq-link-button\s*\{/);
+  assert.match(shellCss, /\.rq-link-button:hover:not\(:disabled\)/);
+  assert.match(shellCss, /\.rq-link-button:focus-visible/);
+  assert.match(shellCss, /\.rq-link-button:disabled/);
+  assert.match(shellCss, /\.rq-split-grid\s*\{/);
+  assert.match(shellCss, /\.rq-split-grid--controls\s*\{/);
+  assert.match(shellCss, /\.rq-split-grid--resources\s*\{/);
+  assert.match(shellCss, /\.rq-form-grid-2\s*\{/);
+  assert.match(shellCss, /\.rq-filter-grid\s*\{/);
+  assert.match(overviewCss, /@media\s*\(max-height:\s*960px\)/);
+
+  for (const page of [
+    "HospitalsPage.tsx",
+    "SheltersPage.tsx",
+    "SafeRoutePlanningPage.tsx",
+    "ResourcesPage.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(srcRoot, "pages", page), "utf8");
+    assert.ok(
+      !src.includes('minmax(320px, 1fr) minmax(340px, 440px)') &&
+        !src.includes('minmax(320px, 1fr) minmax(360px, 460px)') &&
+        !src.includes('minmax(300px, 380px) 1fr') &&
+        !src.includes('gridTemplateColumns: "1.2fr 1fr"'),
+      `${page} should use responsive CSS layout classes instead of rigid inline multi-column grids`,
+    );
+  }
 });

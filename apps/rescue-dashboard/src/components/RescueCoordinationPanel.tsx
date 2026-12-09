@@ -12,6 +12,7 @@ import {
   EMPTY_TASK_FILTERS,
   filterTasks,
   isRescueEligible,
+  resolveRescueCollectionNotice,
   shortId,
   sortTasks,
   teamName,
@@ -55,6 +56,7 @@ interface RescueCoordinationPanelProps {
   operationFeedbackTone?: "neutral" | "error";
   isOperator: boolean;
   userRole: string;
+  organizationId?: string | null;
   onAssignTeam: (team: Team, explicitTaskId?: string) => void;
   onCreateTask: (payload: {
     incidentId: string;
@@ -112,6 +114,7 @@ export function RescueCoordinationPanel({
   operationFeedbackTone = "neutral",
   isOperator,
   userRole,
+  organizationId = null,
   onAssignTeam,
   onCreateTask,
   onUpdateTaskStatus,
@@ -265,6 +268,23 @@ export function RescueCoordinationPanel({
     () => tasks.find((item) => item.id === inspectedTaskId) ?? null,
     [tasks, inspectedTaskId],
   );
+
+  if (!organizationId || !organizationId.trim()) {
+    return (
+      <article className="ops-panel-card role-separation-card">
+        <div className="ops-panel-header">
+          <div className="title-with-icon">
+            <Icon name="team" size={16} />
+            <h3 className="ops-panel-title">Rescue Coordination</h3>
+          </div>
+          <span className="state-chip warn">ORGANIZATION REQUIRED</span>
+        </div>
+        <p className="role-separation-text">
+          Missing organization context: rescue team rosters and task queues are strictly scoped to an active organization session and cannot query across tenants.
+        </p>
+      </article>
+    );
+  }
 
   if (!isOperator) {
     return (
@@ -661,17 +681,30 @@ export function RescueCoordinationPanel({
           </select>
         </div>
 
-        {!teamsLoaded && !operationsError && (
-          <p className="muted-text">Loading rescue team roster from backend…</p>
-        )}
-
-        {operationsError && !teamsLoaded && (
-          <p className="ops-error-text">{operationsError}</p>
-        )}
-
-        {teamsLoaded && filteredTeams.length === 0 && (
-          <p className="muted-text">No rescue teams match the active roster filter.</p>
-        )}
+        {(() => {
+          const teamNotice = resolveRescueCollectionNotice({
+            entityPlural: "rescue teams",
+            organizationId,
+            isOperator,
+            loaded: teamsLoaded,
+            totalCount: teams.length,
+            visibleCount: filteredTeams.length,
+            error: operationsError,
+          });
+          if (!teamNotice) return null;
+          return (
+            <p
+              className={
+                teamNotice.kind === "error" || teamNotice.kind === "organization"
+                  ? "ops-error-text"
+                  : "muted-text"
+              }
+              role={teamNotice.kind === "error" ? "alert" : "status"}
+            >
+              {teamNotice.message}
+            </p>
+          );
+        })()}
 
         <div className="team-roster-list">
           {filteredTeams.map((team) => {
@@ -821,17 +854,30 @@ export function RescueCoordinationPanel({
           </select>
         </div>
 
-        {!tasksLoaded && !operationsError && (
-          <p className="muted-text">Loading task records from backend…</p>
-        )}
-
-        {operationsError && !tasksLoaded && (
-          <p className="ops-error-text">{operationsError}</p>
-        )}
-
-        {tasksLoaded && visibleTasks.length === 0 && (
-          <p className="muted-text">No coordination tasks match the active filter.</p>
-        )}
+        {(() => {
+          const taskNotice = resolveRescueCollectionNotice({
+            entityPlural: "coordination tasks",
+            organizationId,
+            isOperator,
+            loaded: tasksLoaded,
+            totalCount: tasks.length,
+            visibleCount: visibleTasks.length,
+            error: operationsError,
+          });
+          if (!taskNotice) return null;
+          return (
+            <p
+              className={
+                taskNotice.kind === "error" || taskNotice.kind === "organization"
+                  ? "ops-error-text"
+                  : "muted-text"
+              }
+              role={taskNotice.kind === "error" ? "alert" : "status"}
+            >
+              {taskNotice.message}
+            </p>
+          );
+        })()}
 
         <div className="task-cards-list">
           {paginatedTasks.map((task) => {
