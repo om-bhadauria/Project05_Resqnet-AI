@@ -8,8 +8,8 @@ This repository contains **Milestone 8: Production Release Candidate (v1.0.0-rc1
 
 | Surface | Role | Live URL |
 | --- | --- | --- |
-| Main Dashboard | Public situation intelligence & data source health (`apps/main-web`) | [https://resqnet-main-web.vercel.app](https://resqnet-main-web.vercel.app) |
-| Rescue Dashboard | Authenticated verifier triage & rescue operations console (`apps/rescue-dashboard`) | [https://resqnet-rescue-dashboard.vercel.app](https://resqnet-rescue-dashboard.vercel.app) |
+| Main Web Dashboard | Public situation intelligence & data source health (`apps/main-web`) | [https://resqnet-main-web.vercel.app](https://resqnet-main-web.vercel.app) |
+| Rescue Operations Dashboard | Authenticated verifier triage & rescue operations console (`apps/rescue-dashboard`) | [https://resqnet-rescue-dashboard.vercel.app](https://resqnet-rescue-dashboard.vercel.app) |
 | Backend API | FastAPI service & OpenAPI/health endpoints (`backend`) | [https://resqnet-api-zei6.onrender.com](https://resqnet-api-zei6.onrender.com) |
 
 ## Applications
@@ -70,14 +70,42 @@ The API applies per-client sliding-window rate limits (stricter for login, repor
 
 No paid service, database, live map provider, notification provider, or credential is required. The Open-Meteo free endpoint needs no API key, and any future provider key must remain server-side. Exact setup, run, test, and local URL instructions are in [local-development.md](docs/local-development.md). Copy an application .env.example to a local .env only when configuring its public local API URL; never commit it or put credentials in frontend code.
 
-## Citizen mobile (Android)
+## Android Mobile Application
 
-`apps/citizen-mobile` builds two debug variants from one shared reporting UI:
+The citizen mobile app is built as a Flutter Android project (`apps/citizen-mobile`) with two product flavors:
 
-- **RESQNET Citizen Live** (`com.resqnet.citizen`) signs in with a citizen account and submits to the API configured at build time with `--dart-define=RESQNET_API_BASE_URL=...`. It never simulates a successful submission.
-- **RESQNET Citizen Demo** (`com.resqnet.citizen.demo`) has no sign-in, no API client, and no INTERNET permission. Submissions are local and labelled `SIMULATION — NOT SENT` with a `DEMO-…` reference.
+| Variant | Application ID | Purpose | Network |
+| --- | --- | --- | --- |
+| **RESQNET Citizen Live** | `com.resqnet.citizen` | Backend-connected incident reporting with citizen authentication | Requires INTERNET permission; configured at build time via `--dart-define=RESQNET_API_BASE_URL` |
+| **RESQNET Citizen Demo** | `com.resqnet.citizen.demo` | Standalone simulation for demonstration; no backend required | No INTERNET permission; all submissions are local simulations labeled `SIMULATION — NOT SENT` with `DEMO-…` references |
 
-Both can be installed side by side. Build commands, networking for emulator versus physical phone, and troubleshooting are in [citizen-mobile-installation.md](docs/citizen-mobile-installation.md). Implementation details, checksums, and current device-test limitations are in [citizen-mobile-delivery-2026-10-30.md](docs/citizen-mobile-delivery-2026-10-30.md).
+### Current Build Status
+
+- **Debug APKs only** — Both variants currently exist as debug-signed APKs (`~135–192 MB`) built for local development and testing.
+- **No production release** — A signed, release-hardened APK (Play Store / direct distribution ready) has not been produced.
+- **No public download link** — Debug APKs are not hosted publicly and are not presented as official downloads. They are available only by building from source locally.
+
+### Building from Source
+
+To build the APKs locally, see the [Build and Installation Guide](docs/citizen-mobile-installation.md). The guide covers:
+- Prerequisites (Flutter 3.35.7, JDK 21, Android SDK 36)
+- Building both Live and Demo debug variants
+- Verifying manifest permissions and application IDs
+- Installing on emulator or physical device via `adb`
+- Networking configuration (emulator loopback `10.0.2.2`, LAN IP, or `adb reverse`)
+
+### Key Differences
+
+- **Live variant** requires a running backend API. The API base URL is compiled in at build time; there is no runtime configuration. Debug builds allow cleartext HTTP for local development only.
+- **Demo variant** has no INTERNET permission in its merged manifest and cannot make network requests. It is fully self-contained for offline demonstrations.
+- Both variants can be installed side-by-side on the same device (different application IDs).
+
+### Documentation
+
+- [citizen-mobile-installation.md](docs/citizen-mobile-installation.md) — Build, verify, and install runbook
+- [citizen-mobile-delivery-2026-10-30.md](docs/citizen-mobile-delivery-2026-10-30.md) — Architecture, test evidence, manifest verification, limitations, and remaining blockers
+
+> **Note:** The current debug APKs are for development and testing only. A production APK release (release signing, HTTPS enforcement, store distribution) is pending future authorization and is not available at this time.
 
 ## Planned phases
 
